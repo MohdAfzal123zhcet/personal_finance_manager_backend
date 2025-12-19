@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//mnt/e/Git Code/Personal Finance NewGit/**)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
