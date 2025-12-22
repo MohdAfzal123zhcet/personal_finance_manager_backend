@@ -125,7 +125,7 @@ public class TransactionService {
             
             Set<String> hashesToCheck = uniqueTransactions.keySet();
             existingHashes = transactionRepository.findExistingTransactionHashes(hashesToCheck);
-            
+
             // Create upload summary first to get the ID for linking transactions
             ExcelUploadSummary uploadSummary = null;
             try {
@@ -1130,29 +1130,29 @@ public class TransactionService {
     @Transactional
     public void deleteManualTransaction(Long transactionId) {
         System.out.println("Attempting to delete transaction with ID: " + transactionId);
-        
+
         Long userId = authUtils.getCurrentUserId();
         if (userId == null) {
             throw new IllegalArgumentException("User not authenticated");
         }
-        
+
         Transaction transaction = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-        
+
         // Check if user owns this transaction
         if (!userId.equals(transaction.getUser().getId())) {
             throw new IllegalArgumentException("User does not have permission to delete this transaction");
         }
-        
+
         // Check if it's a manual transaction
         if (!isManualTransaction(transaction)) {
             throw new IllegalArgumentException("Only manual transactions can be deleted. This transaction was imported from a bank statement.");
         }
-        
+
         transactionRepository.delete(transaction);
         System.out.println("Successfully deleted manual transaction with ID: " + transactionId);
     }
-    
+
     /**
      * Bulk delete multiple manual transactions
      */
@@ -1188,7 +1188,7 @@ public class TransactionService {
                     failedCount++;
                     continue;
                 }
-                
+
                 transactionRepository.delete(transaction);
                 deletedTransactionIds.add(transactionId);
                 successCount++;
@@ -1212,52 +1212,52 @@ public class TransactionService {
     @Transactional
     public Transaction updateManualTransaction(Long transactionId, com.personal.personalfinance.controller.TransactionController.ManualTransactionRequest request) {
         System.out.println("Updating manual transaction with ID: " + transactionId);
-        
+
         Long userId = authUtils.getCurrentUserId();
         if (userId == null) {
             throw new IllegalArgumentException("User not authenticated");
         }
-        
+
         Transaction transaction = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-        
+
         // Check if user owns this transaction
         if (!userId.equals(transaction.getUser().getId())) {
             throw new IllegalArgumentException("User does not have permission to edit this transaction");
         }
-        
+
         // Check if it's a manual transaction
         if (!isManualTransaction(transaction)) {
             throw new IllegalArgumentException("Only manual transactions can be edited. This transaction was imported from a bank statement.");
         }
-        
+
         // Validate request
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Amount is required and must be greater than 0");
         }
-        
+
         if (request.getType() == null || (!request.getType().equalsIgnoreCase("income") && !request.getType().equalsIgnoreCase("expense"))) {
             throw new IllegalArgumentException("Type must be either 'income' or 'expense'");
         }
-        
+
         if (request.getDate() == null) {
             throw new IllegalArgumentException("Date is required");
         }
-        
+
         // Get account if specified, or keep existing account
         Account account = transaction.getAccount();
         if (request.getAccountId() != null && !request.getAccountId().equals(account.getId())) {
             account = accountService.getAccountById(request.getAccountId())
                     .orElseThrow(() -> new IllegalArgumentException("Account not found with ID: " + request.getAccountId()));
-            
+
             // Ensure account belongs to the user
             if (!userId.equals(account.getUser().getId())) {
                 throw new IllegalArgumentException("Account does not belong to the user");
             }
         }
-        
+
         // Generate new transaction hash with updated data
-        String descriptionForHash = request.getRemarks() != null ? request.getRemarks() : 
+        String descriptionForHash = request.getRemarks() != null ? request.getRemarks() :
                                    (request.getDescription() != null ? request.getDescription() : "Manual Transaction");
         String dataToHash = String.format("MANUAL|%s|%s|%s|%s",
                 account.getAccountNumber(),
@@ -1266,17 +1266,17 @@ public class TransactionService {
                 descriptionForHash
         );
         transaction.setTransactionHash(DigestUtils.sha256Hex(dataToHash));
-        
+
         // Update account information if changed
         if (!account.getId().equals(transaction.getAccount().getId())) {
             transaction.setAccount(account);
         }
-        
+
         // Update transaction details
         transaction.setTransactionDateTime(request.getDate().atStartOfDay());
         transaction.setDescription(request.getDescription() != null ? request.getDescription() : "Manual Cash Transaction");
         transaction.setRemarks(request.getRemarks());
-        
+
         // Update amounts based on type
         boolean isIncome = request.getType().equalsIgnoreCase("income");
         if (isIncome) {
@@ -1290,13 +1290,13 @@ public class TransactionService {
             transaction.setIsIncome(false);
             transaction.setIsExpense(true);
         }
-        
+
         Transaction savedTransaction = transactionRepository.save(transaction);
         System.out.println("Successfully updated manual transaction with ID: " + savedTransaction.getId());
-        
+
         return savedTransaction;
     }
-    
+
     /**
      * Update a manual transaction and return DTO
      */

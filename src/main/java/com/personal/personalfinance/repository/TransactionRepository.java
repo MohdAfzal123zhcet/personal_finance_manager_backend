@@ -17,7 +17,7 @@ import java.util.Set;
 
 @Repository
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
-    
+
     Optional<Transaction> findByTransactionHash(String transactionHash);
     
     boolean existsByTransactionHash(String transactionHash);
@@ -34,16 +34,16 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     
     // User-filtered methods
     List<Transaction> findByUserIdOrderByTransactionDateTimeDesc(Long userId);
-    
+
     List<Transaction> findByUserIdAndAccountIdOrderByTransactionDateTimeDesc(Long userId, Long accountId);
-    
-    
+
+
     @Query("SELECT t FROM Transaction t WHERE t.user.id = :userId AND EXTRACT(MONTH FROM t.transactionDateTime) = :month AND EXTRACT(YEAR FROM t.transactionDateTime) = :year")
     List<Transaction> findByUserIdAndTransactionDateMonthAndYear(@Param("userId") Long userId, @Param("month") Integer month, @Param("year") Integer year);
-    
+
     @Query("SELECT t FROM Transaction t WHERE t.user.id = :userId AND EXTRACT(YEAR FROM t.transactionDateTime) = :year")
     List<Transaction> findByUserIdAndTransactionDateYear(@Param("userId") Long userId, @Param("year") Integer year);
-    
+
     @Query("SELECT t FROM Transaction t WHERE t.user.id = :userId AND EXTRACT(MONTH FROM t.transactionDateTime) = :month")
     List<Transaction> findByUserIdAndTransactionDateMonth(@Param("userId") Long userId, @Param("month") Integer month);
     

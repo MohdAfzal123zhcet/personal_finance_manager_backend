@@ -877,7 +877,7 @@ public class TransactionController {
             response.put("headerLineNumbers", preview.getSuggestedHeaderRows());
             response.put("previewData", preview.getPreviewRows());
             response.put("totalRows", preview.getTotalRows());
-            
+
             return ResponseEntity.ok(response);
             
         } catch (Exception e) {
