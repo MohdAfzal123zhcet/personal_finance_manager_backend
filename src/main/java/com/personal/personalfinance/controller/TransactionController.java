@@ -7,14 +7,8 @@ import com.personal.personalfinance.dto.ExcelPreviewDTO;
 import com.personal.personalfinance.dto.PDFPreviewDTO;
 import com.personal.personalfinance.dto.BulkDeleteRequest;
 import com.personal.personalfinance.dto.BulkDeleteResult;
-import com.personal.personalfinance.dto.AccountDTO;
 import com.personal.personalfinance.dto.PaginatedTransactionResponse;
-import com.personal.personalfinance.service.AccountService;
-import com.personal.personalfinance.entity.Transaction;
-import com.personal.personalfinance.service.TransactionService;
-import com.personal.personalfinance.service.TransactionImportService;
-import com.personal.personalfinance.service.UniversalExcelParserService;
-import com.personal.personalfinance.service.PDFParserService;
+import com.personal.personalfinance.service.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,7 +21,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.Map;
 
 @RestController
@@ -234,7 +227,7 @@ public class TransactionController {
             if (request.getTransactionIds() == null || request.getTransactionIds().isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "At least one transaction ID is required"));
             }
-            
+
             BulkDeleteResult result = transactionService.bulkDeleteTransactions(request.getTransactionIds());
             
             System.out.println("Bulk delete completed: " + result.getSuccessCount() + " successful, " + result.getFailedCount() + " failed");

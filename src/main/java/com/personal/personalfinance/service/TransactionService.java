@@ -35,8 +35,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class TransactionService {
-    
-    
+
+
     private final TransactionRepository transactionRepository;
     // Note: ExcelParserService removed - using UniversalExcelParserService for generic parsing
     private final UniversalExcelParserService universalExcelParserService;
@@ -45,12 +45,12 @@ public class TransactionService {
     private final ExcelUploadSummaryRepository excelUploadSummaryRepository;
     private final AutoCategorizationService autoCategorizationService;
     private final ColumnMappingService columnMappingService;
-    
+
     @Autowired
     private AuthUtils authUtils;
-    
+
     private static final int BATCH_SIZE = 100;
-    
+
     @Transactional
     @Deprecated
     public ImportResultDTO importTransactions(MultipartFile file, Long accountId) {
@@ -58,13 +58,13 @@ public class TransactionService {
         // Use importTransactionsWithMapping() for generic user-driven column mapping
         throw new UnsupportedOperationException("Hardcoded bank parsing deprecated. Use importTransactionsWithMapping for generic column mapping.");
     }
-    
-    @Transactional 
+
+    @Transactional
     @Deprecated
     public ImportResultDTO importTransactionsOld(MultipartFile file, Long accountId) {
         String fileName = file.getOriginalFilename();
         System.out.println("==> importTransactions(file=" + fileName + ", accountId=" + accountId + ") - starting");
-        
+
         List<String> errors = new ArrayList<>();
         ImportResultDTO.ImportResultDTOBuilder resultBuilder = ImportResultDTO.builder()
                 .fileName(fileName)
@@ -84,7 +84,7 @@ public class TransactionService {
                         .build();
             }
             Account account = accountOpt.get();
-            
+
             // Parse transactions using the universal parser (deprecated - column mapping required)
             ColumnMappingDTO basicMapping = new ColumnMappingDTO();
             basicMapping.setHeaderRowIndex(0);
@@ -94,9 +94,9 @@ public class TransactionService {
             fieldMappings.put("description", 1);
             fieldMappings.put("amount", 2);
             basicMapping.setFieldMappings(fieldMappings);
-            
+
             List<TransactionDTO> parsedTransactions = universalExcelParserService.parseWithMapping(file, basicMapping, account.getAccountNumber(), account.getBankName());
-            
+
             if (parsedTransactions.isEmpty()) {
                 return resultBuilder
                         .totalRecords(0)
@@ -107,22 +107,22 @@ public class TransactionService {
                         .errors(errors)
                         .build();
             }
-            
+
             String accountNumber = parsedTransactions.get(0).getAccountNumber();
             String bankName = parsedTransactions.get(0).getBankName();
-            
+
             resultBuilder.accountNumber(accountNumber);
             resultBuilder.bankName(bankName);
             resultBuilder.totalRecords(parsedTransactions.size());
-            
+
             Map<String, TransactionDTO> uniqueTransactions = new HashMap<>();
             Set<String> existingHashes = new HashSet<>();
-            
+
             for (TransactionDTO dto : parsedTransactions) {
                 String hash = generateTransactionHash(dto, account);
                 uniqueTransactions.put(hash, dto);
             }
-            
+
             Set<String> hashesToCheck = uniqueTransactions.keySet();
             existingHashes = transactionRepository.findExistingTransactionHashes(hashesToCheck);
 
@@ -132,21 +132,21 @@ public class TransactionService {
                 // Calculate counts for upload summary
                 int expectedImportCount = uniqueTransactions.size() - existingHashes.size();
                 int expectedDuplicateCount = existingHashes.size();
-                
+
                 uploadSummary = saveUploadSummary(parsedTransactions, fileName, expectedImportCount, expectedDuplicateCount, 0);
                 System.out.println("Created upload summary with ID: " + uploadSummary.getId() + " for linking transactions");
             } catch (Exception e) {
                 System.out.println("Failed to create upload summary for file: " + fileName + ", continuing without summary linkage: " + e.getMessage());
             }
-            
+
             List<Transaction> transactionsToSave = new ArrayList<>();
             int duplicateCount = 0;
             int failedCount = 0;
-            
+
             for (Map.Entry<String, TransactionDTO> entry : uniqueTransactions.entrySet()) {
                 String hash = entry.getKey();
                 TransactionDTO dto = entry.getValue();
-                
+
                 if (existingHashes.contains(hash)) {
                     duplicateCount++;
                     System.out.println("Duplicate transaction found - preserving existing category and expense settings: " + hash);
@@ -154,7 +154,7 @@ public class TransactionService {
                     try {
                         Transaction transaction = convertToEntity(dto, hash, account, uploadSummary);
                         transactionsToSave.add(transaction);
-                        
+
                         if (transactionsToSave.size() >= BATCH_SIZE) {
                             transactionRepository.saveAll(transactionsToSave);
                             transactionsToSave.clear();
@@ -166,16 +166,16 @@ public class TransactionService {
                     }
                 }
             }
-            
+
             if (!transactionsToSave.isEmpty()) {
                 transactionRepository.saveAll(transactionsToSave);
             }
-            
+
             int importedCount = uniqueTransactions.size() - duplicateCount - failedCount;
-            
-            String message = String.format("Import completed: %d imported, %d duplicates, %d failed", 
+
+            String message = String.format("Import completed: %d imported, %d duplicates, %d failed",
                     importedCount, duplicateCount, failedCount);
-            
+
             ImportResultDTO result = resultBuilder
                     .importedRecords(importedCount)
                     .duplicateRecords(duplicateCount)
@@ -183,7 +183,7 @@ public class TransactionService {
                     .message(message)
                     .errors(errors)
                     .build();
-            
+
             // Update upload summary with final counts if it was created
             if (uploadSummary != null && (importedCount != uploadSummary.getImportedRecords() || failedCount > 0)) {
                 try {
@@ -196,10 +196,10 @@ public class TransactionService {
                     System.out.println("Failed to update upload summary counts for ID: " + uploadSummary.getId() + ": " + e.getMessage());
                 }
             }
-            
+
             System.out.println("<== importTransactions() - completed successfully: " + importedCount + " imported, " + duplicateCount + " duplicates, " + failedCount + " failed");
             return result;
-            
+
         } catch (IOException e) {
             System.out.println("<== importTransactions() - failed reading file: " + fileName + ": " + e.getMessage());
             errors.add("Error reading file: " + e.getMessage());
@@ -213,7 +213,7 @@ public class TransactionService {
                     .build();
         }
     }
-    
+
     private String generateTransactionHash(TransactionDTO dto, Account account) {
         String dataToHash = String.format("%s|%s|%s|%s|%s",
                 account.getAccountNumber() != null ? account.getAccountNumber() : "",
@@ -222,15 +222,15 @@ public class TransactionService {
                 dto.getCreditAmount() != null ? dto.getCreditAmount().toString() : "0",
                 dto.getDescription() != null ? dto.getDescription() : ""
         );
-        
+
         return DigestUtils.sha256Hex(dataToHash);
     }
-    
+
     private Transaction convertToEntity(TransactionDTO dto, String hash, Account account, ExcelUploadSummary uploadSummary) {
         Transaction transaction = new Transaction();
         transaction.setTransactionHash(hash);
         // Use account information from the dropdown selection instead of Excel data
-        
+
         // Link to the selected Account entity
         transaction.setAccount(account);
 
@@ -240,19 +240,19 @@ public class TransactionService {
         transaction.setReferenceNumber(dto.getReferenceNumber());
         transaction.setDebitAmount(dto.getDebitAmount());
         transaction.setCreditAmount(dto.getCreditAmount());
-        
+
         // Set upload summary ID for proper linkage (preferred over source_file string)
         if (uploadSummary != null) {
             transaction.setUploadSummaryId(uploadSummary.getId());
             System.out.println("Linked transaction to upload summary ID: " + uploadSummary.getId());
         }
-        
+
         transaction.setUploadedAt(LocalDateTime.now());
-        
+
         // Set intelligent defaults for isExpense and isIncome based on transaction amounts
         boolean hasDebit = dto.getDebitAmount() != null && dto.getDebitAmount().compareTo(java.math.BigDecimal.ZERO) > 0;
         boolean hasCredit = dto.getCreditAmount() != null && dto.getCreditAmount().compareTo(java.math.BigDecimal.ZERO) > 0;
-        
+
         if (hasCredit && !hasDebit) {
             // Pure credit transaction should be income, not expense
             transaction.setIsExpense(false);
@@ -275,7 +275,7 @@ public class TransactionService {
             transaction.setIsExpense(true);
             transaction.setIsIncome(false);
         }
-        
+
         // Attempt auto-categorization based on learned patterns
         try {
             boolean categorized = autoCategorizationService.autoCategorizeTrnsaction(transaction);
@@ -285,10 +285,10 @@ public class TransactionService {
         } catch (Exception e) {
             System.out.println("Failed to auto-categorize transaction: " + e.getMessage());
         }
-        
+
         return transaction;
     }
-    
+
     public List<Transaction> getTransactionsByAccountId(Long accountId) {
         Long userId = authUtils.getCurrentUserId();
         if (userId != null) {
@@ -296,7 +296,7 @@ public class TransactionService {
         }
         return transactionRepository.findByAccountId(accountId);
     }
-    
+
     public List<Transaction> getAllTransactions() {
         Long userId = authUtils.getCurrentUserId();
         if (userId != null) {
@@ -304,7 +304,7 @@ public class TransactionService {
         }
         return transactionRepository.findAll();
     }
-    
+
     public List<TransactionDTO> getAllTransactionsDTO() {
         List<Transaction> transactions = getAllTransactions();
         return transactions.stream()
@@ -442,68 +442,68 @@ public class TransactionService {
         java.time.LocalDate now = java.time.LocalDate.now();
         int currentMonth = now.getMonthValue();
         int currentYear = now.getYear();
-        
+
         System.out.println("Fetching transactions for current month: " + currentMonth + "/" + currentYear);
-        
+
         return getTransactionsByPeriodDTO(currentMonth, currentYear);
     }
-    
+
     public List<TransactionDTO> getTransactionsByPeriodDTO(Integer month, Integer year) {
         List<Transaction> transactions = getTransactionsByPeriod(month, year);
         return transactions.stream()
                 .map(this::convertToDTO)
                 .toList();
     }
-    
+
     public List<TransactionDTO> getTransactionsByFinancialYearDTO(String financialYear) {
         List<Transaction> transactions = getTransactionsByFinancialYear(financialYear);
         return transactions.stream()
                 .map(this::convertToDTO)
                 .toList();
     }
-    
+
     private List<Transaction> getTransactionsByFinancialYear(String financialYear) {
         Long userId = authUtils.getCurrentUserId();
         if (userId == null) {
             System.out.println("No authenticated user found");
             return new ArrayList<>();
         }
-        
+
         // Parse financial year (format: "2024-25" or "2024-2025")
         String[] parts = financialYear.split("-");
         if (parts.length != 2) {
             System.out.println("Invalid financial year format: " + financialYear + ". Expected format: YYYY-YY or YYYY-YYYY");
             return new ArrayList<>();
         }
-        
+
         try {
             Integer startYear = Integer.parseInt(parts[0]);
             Integer endYear = Integer.parseInt(parts[1]);
-            
+
             // Handle short format (e.g., "2024-25" -> "2024-2025")
             if (endYear < 100) {
                 // Convert 2-digit year to 4-digit year
                 // For year 25, if start year is 2024, end year should be 2025
                 int century = (startYear / 100) * 100;
                 endYear = century + endYear;
-                
+
                 // Handle century boundary (e.g., 1999-00 should be 1999-2000)
                 if (endYear < startYear) {
                     endYear += 100;
                 }
             }
-            
+
             // Calculate exact date boundaries for Indian FY (April 1 to March 31)
             LocalDateTime startDate = LocalDate.of(startYear, 4, 1).atStartOfDay();  // April 1 of start year
             LocalDateTime endDate = LocalDate.of(endYear, 3, 31).atTime(23, 59, 59);     // March 31 of end year
-            
+
             System.out.println("🔍 [FINANCIAL YEAR DEBUG] Fetching transactions for FY: " + financialYear);
             System.out.println("🔍 [FINANCIAL YEAR DEBUG] Parsed years: " + startYear + " to " + endYear + ", userId: " + userId);
             System.out.println("🔍 [FINANCIAL YEAR DEBUG] Exact date range: " + startDate + " to " + endDate);
             System.out.println("🔍 [FINANCIAL YEAR DEBUG] Test: 2025-06-30 should be EXCLUDED (after " + endDate + ")");
-            
+
             List<Transaction> result = transactionRepository.findByUserIdAndFinancialYear(userId, startDate, endDate);
-            
+
             System.out.println("🔍 [FINANCIAL YEAR DEBUG] Query returned " + result.size() + " transactions");
             if (!result.isEmpty()) {
                 System.out.println("🔍 [FINANCIAL YEAR DEBUG] Sample dates from results:");
@@ -512,57 +512,57 @@ public class TransactionService {
                     System.out.println("🔍 [FINANCIAL YEAR DEBUG]   - Date: " + t.getTransactionDateTime() + ", Description: " + t.getDescription() + ", ShouldBeIncluded: " + shouldBeIncluded);
                 });
             }
-            
+
             return result;
         } catch (NumberFormatException e) {
             System.out.println("Error parsing financial year: " + financialYear + ": " + e.getMessage());
             return new ArrayList<>();
         }
     }
-    
+
     public List<TransactionDTO> getTransactionsByAccountNumberDTO(String accountNumber) {
         // First find the account by account number, then get transactions by account ID
         Optional<Account> accountOpt = accountService.findByAccountNumber(accountNumber);
         if (accountOpt.isEmpty()) {
             return new ArrayList<>(); // Return empty list if account not found
         }
-        
+
         List<Transaction> transactions = getTransactionsByAccountId(accountOpt.get().getId());
         return transactions.stream()
                 .map(this::convertToDTO)
                 .toList();
     }
-    
+
     public TransactionDTO assignCategoryToTransactionDTO(Long transactionId, Long categoryId) {
         Transaction transaction = assignCategoryToTransaction(transactionId, categoryId);
         return convertToDTO(transaction);
     }
-    
+
     public TransactionDTO removeCategoryFromTransactionDTO(Long transactionId) {
         Transaction transaction = removeCategoryFromTransaction(transactionId);
         return convertToDTO(transaction);
     }
-    
+
     public TransactionDTO updateExpenseStatusDTO(Long transactionId, boolean isExpense) {
         Transaction transaction = updateExpenseStatus(transactionId, isExpense);
         return convertToDTO(transaction);
     }
-    
+
     public TransactionDTO updateIncomeStatusDTO(Long transactionId, boolean isIncome) {
         Transaction transaction = updateIncomeStatus(transactionId, isIncome);
         return convertToDTO(transaction);
     }
-    
+
     public TransactionDTO updateTransactionRemarksDTO(Long transactionId, String remarks) {
         Transaction transaction = updateTransactionRemarks(transactionId, remarks);
         return convertToDTO(transaction);
     }
-    
+
     public TransactionDTO createManualTransactionDTO(com.personal.personalfinance.controller.TransactionController.ManualTransactionRequest request) {
         Transaction transaction = createManualTransaction(request);
         return convertToDTO(transaction);
     }
-    
+
     /**
      * Convert Transaction entity to TransactionDTO
      */
@@ -595,10 +595,10 @@ public class TransactionService {
                 .transactionSource(transaction.getUploadSummaryId() != null ? "IMPORTED" : "MANUAL")
                 .build();
     }
-    
+
     public List<Transaction> getTransactionsByPeriod(Integer month, Integer year) {
         Long userId = authUtils.getCurrentUserId();
-        
+
         if (userId != null) {
             if (month != null && year != null) {
                 return transactionRepository.findByUserIdAndTransactionDateMonthAndYear(userId, month, year);
@@ -622,22 +622,22 @@ public class TransactionService {
             }
         }
     }
-    
+
     @Transactional
     public Transaction assignCategoryToTransaction(Long transactionId, Long categoryId) {
         Transaction transaction = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-        
+
         SpendCategory category = categoryRepository.findById(categoryId)
                 .orElseThrow(() -> new IllegalArgumentException("Category not found with ID: " + categoryId));
-        
+
         // Check if category is active
         if (!category.getIsActive()) {
             throw new IllegalArgumentException("Cannot assign inactive category to transaction");
         }
-        
+
         transaction.setCategory(category);
-        
+
         // Learn patterns from this manual categorization (only if not already auto-categorized)
         if (!Boolean.TRUE.equals(transaction.getAutoCategorized())) {
             try {
@@ -647,50 +647,50 @@ public class TransactionService {
                 System.out.println("Failed to learn patterns from categorization: " + e.getMessage());
             }
         }
-        
+
         return transactionRepository.save(transaction);
     }
-    
+
     @Transactional
     public com.personal.personalfinance.controller.TransactionController.BulkCategoryAssignmentResult bulkAssignCategoryToTransactions(List<Long> transactionIds, Long categoryId) {
         System.out.println("==> bulkAssignCategoryToTransactions(transactionIds.size=" + transactionIds.size() + ", categoryId=" + categoryId + ") - starting");
-        
-        com.personal.personalfinance.controller.TransactionController.BulkCategoryAssignmentResult result = 
+
+        com.personal.personalfinance.controller.TransactionController.BulkCategoryAssignmentResult result =
                 new com.personal.personalfinance.controller.TransactionController.BulkCategoryAssignmentResult();
-        
+
         // Validate category exists and is active
         SpendCategory category = categoryRepository.findById(categoryId)
                 .orElseThrow(() -> new IllegalArgumentException("Category not found with ID: " + categoryId));
-        
+
         if (!category.getIsActive()) {
             throw new IllegalArgumentException("Cannot assign inactive category to transactions");
         }
-        
+
         // Get current user ID for security validation
         Long currentUserId = authUtils.getCurrentUserId();
         if (currentUserId == null) {
             throw new IllegalArgumentException("User authentication required");
         }
-        
+
         int successCount = 0;
         int failedCount = 0;
         List<String> errorMessages = new ArrayList<>();
         List<TransactionDTO> updatedTransactions = new ArrayList<>();
-        
+
         for (Long transactionId : transactionIds) {
             try {
                 // Find and validate transaction belongs to current user
                 Transaction transaction = transactionRepository.findById(transactionId)
                         .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-                
+
                 // Security check: ensure transaction belongs to current user
                 if (transaction.getUser() == null || !currentUserId.equals(transaction.getUser().getId())) {
                     throw new IllegalArgumentException("Transaction with ID " + transactionId + " does not belong to current user");
                 }
-                
+
                 // Assign category
                 transaction.setCategory(category);
-                
+
                 // Learn patterns from this manual categorization (only if not already auto-categorized)
                 if (!Boolean.TRUE.equals(transaction.getAutoCategorized())) {
                     try {
@@ -700,16 +700,16 @@ public class TransactionService {
                         System.out.println("Failed to learn patterns from bulk categorization: " + e.getMessage());
                     }
                 }
-                
+
                 Transaction savedTransaction = transactionRepository.save(transaction);
-                
+
                 // Convert to DTO and add to results
                 TransactionDTO dto = convertToDTO(savedTransaction);
                 updatedTransactions.add(dto);
-                
+
                 successCount++;
                 System.out.println("Successfully assigned category " + categoryId + " to transaction " + transactionId);
-                
+
             } catch (Exception e) {
                 failedCount++;
                 String errorMsg = "Failed to assign category to transaction " + transactionId + ": " + e.getMessage();
@@ -717,26 +717,26 @@ public class TransactionService {
                 System.out.println("Error assigning category " + categoryId + " to transaction " + transactionId + ": " + e.getMessage());
             }
         }
-        
+
         result.setSuccessCount(successCount);
         result.setFailedCount(failedCount);
         result.setErrorMessages(errorMessages);
         result.setUpdatedTransactions(updatedTransactions);
-        
+
         System.out.println("<== bulkAssignCategoryToTransactions() - completed: " + successCount + " successful, " + failedCount + " failed");
-        
+
         return result;
     }
-    
+
     @Transactional
     public Transaction removeCategoryFromTransaction(Long transactionId) {
         Transaction transaction = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-        
+
         transaction.setCategory(null);
         return transactionRepository.save(transaction);
     }
-    
+
     @Transactional
     public Transaction updateExpenseStatus(Long transactionId, boolean isExpense) {
         System.out.println("==> updateExpenseStatus(transactionId=" + transactionId + ", isExpense=" + isExpense + ") - starting");
@@ -761,7 +761,7 @@ public class TransactionService {
         System.out.println("<== updateExpenseStatus() - completed successfully for transaction ID: " + transactionId);
         return savedTransaction;
     }
-    
+
     @Transactional
     public Transaction updateIncomeStatus(Long transactionId, boolean isIncome) {
         System.out.println("==> updateIncomeStatus(transactionId=" + transactionId + ", isIncome=" + isIncome + ") - starting");
@@ -787,12 +787,12 @@ public class TransactionService {
 
         return savedTransaction;
     }
-    
-    
+
+
     @Transactional
     public Transaction createManualTransaction(com.personal.personalfinance.controller.TransactionController.ManualTransactionRequest request) {
         System.out.println("Creating manual transaction with amount: " + request.getAmount() + ", type: " + request.getType());
-        
+
         // Get or create default account if not specified
         Account account = null;
         if (request.getAccountId() != null) {
@@ -802,13 +802,13 @@ public class TransactionService {
             // Use default cash account (should always exist for users)
             account = accountService.getCashAccount();
         }
-        
+
         // Create transaction entity
         Transaction transaction = new Transaction();
-        
+
         // Generate transaction hash
-        String descriptionForHash = request.getRemarks() != null ? request.getRemarks() : 
-                                   (request.getDescription() != null ? request.getDescription() : "Manual Transaction");
+        String descriptionForHash = request.getRemarks() != null ? request.getRemarks() :
+                (request.getDescription() != null ? request.getDescription() : "Manual Transaction");
         String dataToHash = String.format("MANUAL|%s|%s|%s|%s",
                 account.getAccountNumber(),
                 request.getDate().toString(),
@@ -816,18 +816,18 @@ public class TransactionService {
                 descriptionForHash
         );
         transaction.setTransactionHash(DigestUtils.sha256Hex(dataToHash));
-        
+
         // Set account information and link entities
         transaction.setAccount(account);
 
         transaction.setUser(account.getUser());
-        
+
         // Set transaction details
         transaction.setTransactionDateTime(request.getDate().atStartOfDay());
         transaction.setDescription(request.getDescription() != null ? request.getDescription() : "Manual Cash Transaction");
         transaction.setRemarks(request.getRemarks()); // Set remarks from the request
         transaction.setReferenceNumber("MANUAL-" + System.currentTimeMillis());
-        
+
         // Set amounts based on type
         boolean isIncome = request.getType().equalsIgnoreCase("income");
         if (isIncome) {
@@ -850,9 +850,9 @@ public class TransactionService {
         } else {
             transaction.setIsIncome(isIncome); // Default: income if type is income
         }
-        
+
         transaction.setUploadedAt(java.time.LocalDateTime.now());
-        
+
         // Set category if provided
         if (request.getCategoryId() != null) {
             Optional<SpendCategory> category = categoryRepository.findById(request.getCategoryId());
@@ -863,45 +863,45 @@ public class TransactionService {
                 System.out.println("Category with ID " + request.getCategoryId() + " not found or not accessible for user");
             }
         }
-        
+
         // Save transaction
         Transaction savedTransaction = transactionRepository.save(transaction);
-        
+
         System.out.println("Successfully created manual transaction with ID: " + savedTransaction.getId());
         return savedTransaction;
     }
-    
+
     @Transactional
     public Transaction updateTransactionRemarks(Long transactionId, String remarks) {
         System.out.println("Updating remarks for transaction ID: " + transactionId + " to: " + remarks);
-        
+
         Transaction transaction = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-        
+
         transaction.setRemarks(remarks != null ? remarks : "");
-        
+
         Transaction savedTransaction = transactionRepository.save(transaction);
-        
+
         System.out.println("Successfully updated remarks for transaction ID: " + transactionId);
         return savedTransaction;
     }
-    
+
     public List<Transaction> searchTransactionsByUser(String description, BigDecimal minAmount, BigDecimal maxAmount, Integer month, Integer year) {
         Long userId = authUtils.getCurrentUserId();
         if (userId == null) {
             System.out.println("No authenticated user found for search");
             return Collections.emptyList();
         }
-        
+
         System.out.println("Searching transactions for user " + userId + ": description='" + description + "', minAmount=" + minAmount + ", maxAmount=" + maxAmount + ", month=" + month + ", year=" + year);
-        
+
         // Build search criteria
         boolean hasDescription = description != null && !description.trim().isEmpty();
         boolean hasAmountFilter = minAmount != null && maxAmount != null;
         boolean hasDateFilter = month != null && year != null;
-        
+
         List<Transaction> results;
-        
+
         if (hasDescription && hasAmountFilter && hasDateFilter) {
             // All filters
             results = transactionRepository.findByUserIdAndDescriptionContainingIgnoreCaseAndAmountBetweenAndTransactionDateMonthAndYear(
@@ -932,18 +932,18 @@ public class TransactionService {
                 results = transactionRepository.findByUserIdOrderByTransactionDateTimeDesc(userId);
             }
         }
-        
+
         System.out.println("Search returned " + results.size() + " transactions for user " + userId);
         return results;
     }
-    
+
     public List<TransactionDTO> searchTransactionsByUserDTO(String description, BigDecimal minAmount, BigDecimal maxAmount, Integer month, Integer year) {
         List<Transaction> transactions = searchTransactionsByUser(description, minAmount, maxAmount, month, year);
         return transactions.stream()
                 .map(this::convertToDTO)
                 .collect(Collectors.toList());
     }
-    
+
     // Overloaded method with category filtering
     public List<TransactionDTO> searchTransactionsByUserDTO(String description, BigDecimal minAmount, BigDecimal maxAmount, Integer month, Integer year, Long categoryId, Boolean includeUncategorized) {
         List<Transaction> transactions = searchTransactionsByUser(description, minAmount, maxAmount, month, year, categoryId, includeUncategorized);
@@ -951,7 +951,7 @@ public class TransactionService {
                 .map(this::convertToDTO)
                 .collect(Collectors.toList());
     }
-    
+
     // New search method with category filtering
     public List<Transaction> searchTransactionsByUser(String description, BigDecimal minAmount, BigDecimal maxAmount, Integer month, Integer year, Long categoryId, Boolean includeUncategorized) {
         Long userId = authUtils.getCurrentUserId();
@@ -959,24 +959,24 @@ public class TransactionService {
             System.out.println("No authenticated user found for search");
             return Collections.emptyList();
         }
-        
+
         System.out.println("Searching transactions for user " + userId + ": description='" + description + "', minAmount=" + minAmount + ", maxAmount=" + maxAmount + ", month=" + month + ", year=" + year + ", categoryId=" + categoryId + ", includeUncategorized=" + includeUncategorized);
-        
+
         // Build search criteria
         boolean hasDescription = description != null && !description.trim().isEmpty();
         boolean hasAmountFilter = minAmount != null && maxAmount != null;
         boolean hasDateFilter = month != null && year != null;
         boolean hasCategoryFilter = categoryId != null;
         boolean showUncategorized = Boolean.TRUE.equals(includeUncategorized);
-        
+
         // If both categoryId and includeUncategorized are specified, prioritize categoryId
         if (hasCategoryFilter && showUncategorized) {
             System.out.println("Both categoryId (" + categoryId + ") and includeUncategorized (true) specified, using categoryId");
             showUncategorized = false;
         }
-        
+
         List<Transaction> results;
-        
+
         // Handle category-specific searches
         if (hasCategoryFilter || showUncategorized) {
             if (hasDescription && hasAmountFilter && hasDateFilter) {
@@ -1069,20 +1069,20 @@ public class TransactionService {
             // Fall back to original search without category filtering
             results = searchTransactionsByUser(description, minAmount, maxAmount, month, year);
         }
-        
+
         System.out.println("Category-filtered search returned " + results.size() + " transactions for user " + userId);
         return results;
     }
 
     @Transactional
-    private ExcelUploadSummary saveUploadSummary(List<TransactionDTO> parsedTransactions, String fileName, 
-                                  int importedRecords, int duplicateRecords, int errorRecords) {
+    private ExcelUploadSummary saveUploadSummary(List<TransactionDTO> parsedTransactions, String fileName,
+                                                 int importedRecords, int duplicateRecords, int errorRecords) {
         System.out.println("Calculating upload summary for file: " + fileName);
-        
+
         // Calculate totals from parsed transactions
         BigDecimal totalDeposits = BigDecimal.ZERO;
         BigDecimal totalWithdrawals = BigDecimal.ZERO;
-        
+
         for (TransactionDTO dto : parsedTransactions) {
             if (dto.getCreditAmount() != null && dto.getCreditAmount().compareTo(BigDecimal.ZERO) > 0) {
                 totalDeposits = totalDeposits.add(dto.getCreditAmount());
@@ -1091,10 +1091,10 @@ public class TransactionService {
                 totalWithdrawals = totalWithdrawals.add(dto.getDebitAmount());
             }
         }
-        
+
         // Get current user ID
         Long userId = authUtils.getCurrentUserId();
-        
+
         // Create and save upload summary
         ExcelUploadSummary summary = ExcelUploadSummary.builder()
                 .fileName(fileName)
@@ -1107,23 +1107,23 @@ public class TransactionService {
                 .userId(userId)
                 .uploadedAt(LocalDateTime.now())
                 .build();
-        
+
         ExcelUploadSummary savedSummary = excelUploadSummaryRepository.save(summary);
-        
+
         System.out.println("Saved upload summary - ID: " + savedSummary.getId() + ", File: " + fileName + ", Deposits: " + totalDeposits + ", Withdrawals: " + totalWithdrawals + ", Transactions: " + parsedTransactions.size());
-        
+
         return savedSummary;
     }
-    
+
     /**
      * Check if a transaction is a manually created transaction
      */
     public boolean isManualTransaction(Transaction transaction) {
-        return transaction.getUploadSummaryId() == null || 
-               (transaction.getAccount() != null && "MANUAL".equals(transaction.getAccount().getBankName())) ||
-               (transaction.getReferenceNumber() != null && transaction.getReferenceNumber().startsWith("MANUAL-"));
+        return transaction.getUploadSummaryId() == null ||
+                (transaction.getAccount() != null && "MANUAL".equals(transaction.getAccount().getBankName())) ||
+                (transaction.getReferenceNumber() != null && transaction.getReferenceNumber().startsWith("MANUAL-"));
     }
-    
+
     /**
      * Delete a manual transaction
      */
@@ -1144,12 +1144,10 @@ public class TransactionService {
             throw new IllegalArgumentException("User does not have permission to delete this transaction");
         }
 
-        // Check if it's a manual transaction
-        if (!isManualTransaction(transaction)) {
-            throw new IllegalArgumentException("Only manual transactions can be deleted. This transaction was imported from a bank statement.");
-        }
 
-        transactionRepository.delete(transaction);
+        transaction.setIsDeleted(true);
+        transactionRepository.save(transaction);
+
         System.out.println("Successfully deleted manual transaction with ID: " + transactionId);
     }
 
@@ -1159,53 +1157,52 @@ public class TransactionService {
     @Transactional
     public BulkDeleteResult bulkDeleteTransactions(List<Long> transactionIds) {
         System.out.println("Starting bulk delete for " + transactionIds.size() + " transactions");
-        
+
         Long userId = authUtils.getCurrentUserId();
         if (userId == null) {
             throw new IllegalArgumentException("User not authenticated");
         }
-        
+
         List<String> errorMessages = new ArrayList<>();
         List<Long> deletedTransactionIds = new ArrayList<>();
         int successCount = 0;
         int failedCount = 0;
-        
+
         for (Long transactionId : transactionIds) {
             try {
                 Transaction transaction = transactionRepository.findById(transactionId)
                         .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-                
+
                 // Check if user owns this transaction
                 if (!userId.equals(transaction.getUser().getId())) {
                     errorMessages.add("Transaction ID " + transactionId + ": User does not have permission to delete this transaction");
                     failedCount++;
                     continue;
                 }
-                
-                // Check if it's a manual transaction
-                if (!isManualTransaction(transaction)) {
-                    errorMessages.add("Transaction ID " + transactionId + ": Only manual transactions can be deleted. This transaction was imported from a bank statement.");
-                    failedCount++;
-                    continue;
-                }
 
-                transactionRepository.delete(transaction);
+                // Check if it's a manual transaction
+
+
+                transaction.setIsDeleted(true);
+                transactionRepository.save(transaction);
+
+
                 deletedTransactionIds.add(transactionId);
                 successCount++;
                 System.out.println("Successfully deleted transaction with ID: " + transactionId);
-                
+
             } catch (Exception e) {
                 System.out.println("Error deleting transaction " + transactionId + ": " + e.getMessage());
                 errorMessages.add("Transaction ID " + transactionId + ": " + e.getMessage());
                 failedCount++;
             }
         }
-        
+
         System.out.println("Bulk delete completed: " + successCount + " successful, " + failedCount + " failed");
-        
+
         return new BulkDeleteResult(successCount, failedCount, errorMessages, deletedTransactionIds);
     }
-    
+
     /**
      * Update a manual transaction with new details
      */
@@ -1258,7 +1255,7 @@ public class TransactionService {
 
         // Generate new transaction hash with updated data
         String descriptionForHash = request.getRemarks() != null ? request.getRemarks() :
-                                   (request.getDescription() != null ? request.getDescription() : "Manual Transaction");
+                (request.getDescription() != null ? request.getDescription() : "Manual Transaction");
         String dataToHash = String.format("MANUAL|%s|%s|%s|%s",
                 account.getAccountNumber(),
                 request.getDate().toString(),
@@ -1305,46 +1302,46 @@ public class TransactionService {
         Transaction transaction = updateManualTransaction(transactionId, request);
         return convertToDTO(transaction);
     }
-    
+
     /**
      * Update a transaction comprehensively (category, remarks, expense/income flags, and manual fields)
      */
     @Transactional
     public TransactionDTO updateTransactionComprehensiveDTO(Long transactionId, com.personal.personalfinance.controller.TransactionController.ComprehensiveUpdateRequest request) {
         System.out.println("Updating transaction comprehensively with ID: " + transactionId);
-        
+
         Long userId = authUtils.getCurrentUserId();
         if (userId == null) {
             throw new IllegalArgumentException("User not authenticated");
         }
-        
+
         Transaction transaction = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-        
+
         // Ensure the transaction belongs to the current user
         if (transaction.getAccount() != null && !transaction.getAccount().getUser().getId().equals(userId)) {
             throw new IllegalArgumentException("Transaction does not belong to the current user");
         }
-        
+
         // Update category if provided
         if (request.getCategoryId() != null) {
             SpendCategory category = categoryRepository.findById(request.getCategoryId())
                     .orElseThrow(() -> new IllegalArgumentException("Category not found with ID: " + request.getCategoryId()));
-            
+
             // Ensure the category belongs to the current user
             if (!category.getUser().getId().equals(userId)) {
                 throw new IllegalArgumentException("Category does not belong to the current user");
             }
-            
+
             transaction.setCategory(category);
         } else if (request.getCategoryId() == null && transaction.getCategory() != null) {
             // Remove category if explicitly set to null
             transaction.setCategory(null);
         }
-        
+
         // Update remarks
         transaction.setRemarks(request.getRemarks());
-        
+
         // Update expense/income flags
         if (request.getIsExpense() != null) {
             transaction.setIsExpense(request.getIsExpense());
@@ -1352,24 +1349,24 @@ public class TransactionService {
         if (request.getIsIncome() != null) {
             transaction.setIsIncome(request.getIsIncome());
         }
-        
+
         // Determine if this is a manual transaction for special handling
-        boolean isManualTransaction = transaction.getUploadSummaryId() == null || 
-                                     (transaction.getAccount() != null && "MANUAL".equals(transaction.getAccount().getBankName())) ||
-                                     (transaction.getReferenceNumber() != null && transaction.getReferenceNumber().startsWith("MANUAL-"));
-        
-        System.out.println("🔍 [TRANSACTION TYPE DEBUG] Transaction ID: " + transactionId + 
-            ", isManualTransaction: " + isManualTransaction + 
-            ", uploadSummaryId: " + transaction.getUploadSummaryId() + 
-            ", bankName: " + (transaction.getAccount() != null ? transaction.getAccount().getBankName() : "null") +
-            ", refNumber: " + transaction.getReferenceNumber());
-        
+        boolean isManualTransaction = transaction.getUploadSummaryId() == null ||
+                (transaction.getAccount() != null && "MANUAL".equals(transaction.getAccount().getBankName())) ||
+                (transaction.getReferenceNumber() != null && transaction.getReferenceNumber().startsWith("MANUAL-"));
+
+        System.out.println("🔍 [TRANSACTION TYPE DEBUG] Transaction ID: " + transactionId +
+                ", isManualTransaction: " + isManualTransaction +
+                ", uploadSummaryId: " + transaction.getUploadSummaryId() +
+                ", bankName: " + (transaction.getAccount() != null ? transaction.getAccount().getBankName() : "null") +
+                ", refNumber: " + transaction.getReferenceNumber());
+
         // Update amount for ALL transactions (not just manual ones)
         if (request.getAmount() != null) {
             if (request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new IllegalArgumentException("Amount must be greater than 0");
             }
-            
+
             // Set the amount based on transaction type
             String type = request.getType() != null ? request.getType() : "expense";
             if ("income".equals(type)) {
@@ -1382,37 +1379,37 @@ public class TransactionService {
                 System.out.println("🔍 [AMOUNT UPDATE] Set debit amount: " + request.getAmount() + " for transaction " + transactionId);
             }
         }
-        
+
         // Update date for ALL transactions (not just manual ones)
         if (request.getDate() != null) {
             transaction.setTransactionDateTime(request.getDate().atStartOfDay());
             System.out.println("🔍 [DATE UPDATE] Set transaction date: " + request.getDate() + " for transaction " + transactionId);
         }
-        
+
         // Update description for ALL transactions (not just manual ones)
         if (request.getDescription() != null) {
             transaction.setDescription(request.getDescription());
             System.out.println("🔍 [DESCRIPTION UPDATE] Set description: " + request.getDescription() + " for transaction " + transactionId);
         }
-        
+
         // Account updates are only for manual transactions (imported transactions keep their original account)
         if (isManualTransaction) {
             // Update account if provided
             if (request.getAccountId() != null) {
                 System.out.println("🔍 [ACCOUNT DEBUG] Comprehensive update requesting account ID: " + request.getAccountId() + " for user: " + userId);
-                
+
                 Optional<Account> accountOpt = accountService.getAccountById(request.getAccountId());
                 if (accountOpt.isEmpty()) {
                     System.out.println("❌ [ACCOUNT DEBUG] Account not found or not accessible: ID=" + request.getAccountId() + ", userId=" + userId);
                     throw new IllegalArgumentException("Account not found or not accessible with ID: " + request.getAccountId() + ". Please select a valid account from your account list.");
                 }
-                
+
                 Account account = accountOpt.get();
                 if (!account.getUser().getId().equals(userId)) {
                     System.out.println("❌ [ACCOUNT DEBUG] Account ownership mismatch: accountId=" + request.getAccountId() + ", accountOwner=" + account.getUser().getId() + ", currentUser=" + userId);
                     throw new IllegalArgumentException("Account with ID " + request.getAccountId() + " does not belong to the current user");
                 }
-                
+
                 System.out.println("✅ [ACCOUNT DEBUG] Account validation successful: " + account.getName() + " (" + account.getBankName() + ")");
                 transaction.setAccount(account);
             } else if (request.getAccountId() == null) {
@@ -1421,36 +1418,36 @@ public class TransactionService {
                 transaction.setAccount(null);
             }
         }
-        
+
         // Recalculate hash for duplicate detection (for all transactions)
-        if (request.getAmount() != null || request.getDate() != null || request.getDescription() != null || 
-            (isManualTransaction && request.getAccountId() != null)) {
+        if (request.getAmount() != null || request.getDate() != null || request.getDescription() != null ||
+                (isManualTransaction && request.getAccountId() != null)) {
             String newHash = DigestUtils.sha256Hex(
-                String.format("%s|%s|%s|%s",
-                    transaction.getAccount() != null ? transaction.getAccount().getAccountNumber() : "",
-                    transaction.getTransactionDateTime(),
-                    transaction.getDebitAmount() != null ? transaction.getDebitAmount() : transaction.getCreditAmount(),
-                    transaction.getDescription()
-                )
+                    String.format("%s|%s|%s|%s",
+                            transaction.getAccount() != null ? transaction.getAccount().getAccountNumber() : "",
+                            transaction.getTransactionDateTime(),
+                            transaction.getDebitAmount() != null ? transaction.getDebitAmount() : transaction.getCreditAmount(),
+                            transaction.getDescription()
+                    )
             );
             transaction.setTransactionHash(newHash);
             System.out.println("🔍 [HASH UPDATE] Recalculated transaction hash for transaction " + transactionId);
         }
-        
+
         transaction.setUpdatedAt(LocalDateTime.now());
-        
+
         Transaction savedTransaction = transactionRepository.save(transaction);
         System.out.println("Successfully updated transaction comprehensively with ID: " + savedTransaction.getId());
-        
+
         return convertToDTO(savedTransaction);
     }
-    
+
     @Transactional
     private void updateUploadSummary(Long uploadSummaryId, int importedCount, int duplicateCount, int failedCount) {
         try {
             ExcelUploadSummary uploadSummary = excelUploadSummaryRepository.findById(uploadSummaryId)
-                .orElse(null);
-            
+                    .orElse(null);
+
             if (uploadSummary != null) {
                 uploadSummary.setImportedRecords(importedCount);
                 uploadSummary.setDuplicateRecords(duplicateCount);
@@ -1462,7 +1459,7 @@ public class TransactionService {
             System.out.println("Failed to update upload summary " + uploadSummaryId + ": " + e.getMessage());
         }
     }
-    
+
     @Transactional
     public ImportResultDTO importTransactionsWithMapping(MultipartFile file, Long accountId, ColumnMappingDTO columnMapping) {
         String fileName = file.getOriginalFilename();
@@ -1476,7 +1473,7 @@ public class TransactionService {
         try {
             // Step 1: Save template IMMEDIATELY if user requested it (no complex callbacks)
             handleImmediateTemplateSaving(columnMapping, accountId);
-            
+
             // Step 2: Validate account and parse transactions
             Account account = accountService.getAccountById(accountId)
                     .orElseThrow(() -> new IllegalArgumentException("Account not found with ID: " + accountId));
@@ -1490,8 +1487,8 @@ public class TransactionService {
 
             // Step 3: Setup result builder with account info
             resultBuilder.accountNumber(account.getAccountNumber())
-                        .bankName(account.getBankName() != null ? account.getBankName() : "UNIVERSAL")
-                        .totalRecords(parsedTransactions.size());
+                    .bankName(account.getBankName() != null ? account.getBankName() : "UNIVERSAL")
+                    .totalRecords(parsedTransactions.size());
 
             // Step 4: Process transactions and handle duplicates WITH DEBUG LOGGING
             ProcessingResult result = processTransactionsForImportWithDebug(parsedTransactions, account, fileName, errors);
@@ -1517,13 +1514,13 @@ public class TransactionService {
             return buildErrorResult(resultBuilder, "Unexpected error: " + e.getMessage(), errors);
         }
     }
-    
+
     // Helper methods for optimized import
-    
+
     private void handleImmediateTemplateSaving(ColumnMappingDTO columnMapping, Long accountId) {
         boolean userRequestedSave = columnMapping.getSaveAsTemplate() != null && columnMapping.getSaveAsTemplate();
         if (!userRequestedSave) return;
-        
+
         try {
             saveColumnMappingInNewTransaction(columnMapping, 0, 0);
             System.out.println("✅ Template saved: " + columnMapping.getTemplateName());
@@ -1531,18 +1528,21 @@ public class TransactionService {
             System.out.println("Failed to save template: " + e.getMessage());
         }
     }
-    
-    private ProcessingResult processTransactionsForImportWithDebug(List<TransactionDTO> parsedTransactions, 
-                                                          Account account, String fileName, List<String> errors) {
+
+    private ProcessingResult processTransactionsForImportWithDebug(List<TransactionDTO> parsedTransactions,
+                                                                   Account account, String fileName, List<String> errors) {
         Map<String, TransactionDTO> uniqueTransactions = new LinkedHashMap<>();
         for (TransactionDTO dto : parsedTransactions) {
             String hash = generateTransactionHashWithDebug(dto, account);
             uniqueTransactions.put(hash, dto);
         }
+        Set<String> hashesToCheck = uniqueTransactions.keySet();
 
-        Set<String> existingHashes = transactionRepository.findExistingTransactionHashes(uniqueTransactions.keySet());
+        Set<String> existingHashes =
+                transactionRepository.findExistingActiveTransactionHashes(hashesToCheck);
+
         System.out.println("🔍 DEBUG: Found " + existingHashes.size() + " duplicates out of " + uniqueTransactions.size() + " unique transactions");
-        
+
         ExcelUploadSummary uploadSummary = null;
         try {
             uploadSummary = saveUploadSummary(parsedTransactions, fileName, uniqueTransactions.size() - existingHashes.size(), existingHashes.size(), 0);
@@ -1584,34 +1584,34 @@ public class TransactionService {
             try {
                 updateUploadSummary(uploadSummary.getId(), importedCount, duplicateCount, failedCount);
             } catch (Exception e) {
-            System.out.println("Failed to update summary: " + e.getMessage());
+                System.out.println("Failed to update summary: " + e.getMessage());
             }
         }
 
         return new ProcessingResult(importedCount, duplicateCount, failedCount);
     }
-    
+
     private String generateTransactionHashWithDebug(TransactionDTO dto, Account account) {
         String accountNumber = account.getAccountNumber() != null ? account.getAccountNumber() : "";
         String transactionDate = dto.getTransactionDateTime() != null ? dto.getTransactionDateTime().toLocalDate().toString() : "";
         String debitAmount = dto.getDebitAmount() != null ? dto.getDebitAmount().toString() : "0";
         String creditAmount = dto.getCreditAmount() != null ? dto.getCreditAmount().toString() : "0";
         String description = dto.getDescription() != null ? dto.getDescription() : "";
-        
+
         String dataToHash = String.format("%s|%s|%s|%s|%s", accountNumber, transactionDate, debitAmount, creditAmount, description);
         String hash = DigestUtils.sha256Hex(dataToHash);
-        
+
         if (duplicateDebugCount < 3) {
             System.out.println("🔍 HASH DEBUG #" + (duplicateDebugCount + 1) + ": " + dataToHash);
             System.out.println("🔍 HASH -> " + hash);
             duplicateDebugCount++;
         }
-        
+
         return hash;
     }
-    
+
     private int duplicateDebugCount = 0;
-    
+
     private String buildImportMessage(int importedCount, int duplicateCount, String templateName) {
         if (importedCount > 0) {
             return String.format("Imported %d transactions using %s", importedCount, templateName);
@@ -1640,8 +1640,8 @@ public class TransactionService {
             this.failedCount = failedCount;
         }
     }
-    
-    
+
+
     /**
      * Save column mapping in a new transaction to avoid rollback issues
      * This method runs in a separate transaction using REQUIRES_NEW propagation
