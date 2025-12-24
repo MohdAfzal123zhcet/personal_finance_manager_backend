@@ -1126,7 +1126,42 @@ public class TransactionService {
 
     /**
      * Delete a manual transaction
+     *
+
      */
+    private void recalculateLatestUploadSummary(Long userId) {
+
+        // latest upload summary nikalo
+        ExcelUploadSummary latestSummary =
+                excelUploadSummaryRepository
+                        .findTopByUserIdOrderByUploadedAtDesc(userId)
+                        .orElse(null);
+
+        if (latestSummary == null) {
+            System.out.println("No upload summary found for user " + userId);
+            return;
+        }
+
+        // fresh totals calculate karo (ONLY non-deleted)
+        BigDecimal totalDeposits =
+                transactionRepository.sumDepositsForUser(userId);
+
+        BigDecimal totalWithdrawals =
+                transactionRepository.sumWithdrawalsForUser(userId);
+
+        long transactionCount =
+                transactionRepository.countByUserIdAndIsDeletedFalse(userId);
+
+        // update summary
+        latestSummary.setTotalDeposits(totalDeposits);
+        latestSummary.setTotalWithdrawals(totalWithdrawals);
+        latestSummary.setTransactionCount((int) transactionCount);
+
+        excelUploadSummaryRepository.save(latestSummary);
+
+        System.out.println("Upload summary recalculated for user " + userId);
+    }
+
     @Transactional
     public void deleteManualTransaction(Long transactionId) {
         System.out.println("Attempting to delete transaction with ID: " + transactionId);
@@ -1148,7 +1183,11 @@ public class TransactionService {
         transaction.setIsDeleted(true);
         transactionRepository.save(transaction);
 
+// 🔥 ADD THIS
+        recalculateLatestUploadSummary(userId);
+
         System.out.println("Successfully deleted manual transaction with ID: " + transactionId);
+
     }
 
     /**
@@ -1200,7 +1239,11 @@ public class TransactionService {
 
         System.out.println("Bulk delete completed: " + successCount + " successful, " + failedCount + " failed");
 
+// 🔥 ADD THIS LINE
+        recalculateLatestUploadSummary(userId);
+
         return new BulkDeleteResult(successCount, failedCount, errorMessages, deletedTransactionIds);
+
     }
 
     /**
