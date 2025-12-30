@@ -10,7 +10,7 @@ import com.personal.personalfinance.repository.TransactionRepository;
 import com.personal.personalfinance.repository.ExcelUploadSummaryRepository;
 import com.personal.personalfinance.repository.AccountRepository;
 import com.personal.personalfinance.util.AuthUtils;
-import org.apache.commons.codec.digest.DigestUtils;
+import com.personal.personalfinance.util.TransactionHashUtil;
 import java.math.BigDecimal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -403,17 +403,10 @@ public class TransactionImportService {
 
     /**
      * Generate transaction hash for duplicate detection
+     * Delegates to centralized TransactionHashUtil
      */
     private String generateTransactionHashCode(TransactionDTO dto, Account account) {
-        String dataToHash = String.format("%s|%s|%s|%s|%s",
-                account.getAccountNumber() != null ? account.getAccountNumber() : "",
-                dto.getTransactionDateTime() != null ? dto.getTransactionDateTime().toString() : "",
-                dto.getDebitAmount() != null ? dto.getDebitAmount().toString() : "0",
-                dto.getCreditAmount() != null ? dto.getCreditAmount().toString() : "0",
-                dto.getDescription() != null ? dto.getDescription() : ""
-        );
-        
-        return DigestUtils.sha256Hex(dataToHash);
+        return TransactionHashUtil.generateHash(dto, account);
     }
 
     /**

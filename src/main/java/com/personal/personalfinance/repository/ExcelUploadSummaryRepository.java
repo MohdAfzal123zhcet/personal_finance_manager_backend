@@ -9,12 +9,12 @@ import java.util.Optional;
 
 @Repository
 public interface ExcelUploadSummaryRepository extends JpaRepository<ExcelUploadSummary, Long> {
-
+    
     /**
      * Find the latest upload summary for a specific user
      */
     Optional<ExcelUploadSummary> findTopByUserIdOrderByUploadedAtDesc(Long userId);
-
+    
     /**
      * Find all upload summaries for a user ordered by upload date descending
      */

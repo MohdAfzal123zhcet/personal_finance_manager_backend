@@ -13,34 +13,30 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import com.fasterxml.jackson.annotation.JsonFormat;
-import org.hibernate.annotations.Where;
 
 @Entity
 @Table(name = "transactions",
        indexes = {
            @Index(name = "idx_transaction_datetime", columnList = "transaction_datetime"),
-           @Index(name = "idx_transaction_hash", columnList = "transaction_hash"),
+           @Index(name = "idx_transaction_hash", columnList = "transaction_hash", unique = true),
            @Index(name = "idx_auto_categorized", columnList = "auto_categorized"),
-           @Index(name = "idx_transaction_user_id", columnList = "user_id"),
-           @Index(name = "idx_transaction_user_datetime", columnList = "user_id, transaction_datetime"),
-           @Index(name = "idx_transaction_category_id", columnList = "category_id"),
-           @Index(name = "idx_transaction_account_id", columnList = "account_id")
+           @Index(name = "idx_is_deleted", columnList = "is_deleted"),
+           @Index(name = "idx_user_deleted", columnList = "user_id, is_deleted"),
+           @Index(name = "idx_transaction_user_datetime", columnList = "user_id, transaction_datetime")
        })
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-@org.hibernate.annotations.Where(clause = "is_deleted = false")
 public class Transaction {
 
-    @Column(name = "is_deleted", nullable = false)
+    @Column(name = "is_deleted", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
     private Boolean isDeleted = false;
-
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     
-    @Column(name = "transaction_hash", nullable = false, length = 255)
+    @Column(name = "transaction_hash", nullable = false, unique = true, length = 255)
     private String transactionHash;
     
     

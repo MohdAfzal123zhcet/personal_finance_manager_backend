@@ -7,8 +7,13 @@ import com.personal.personalfinance.dto.ExcelPreviewDTO;
 import com.personal.personalfinance.dto.PDFPreviewDTO;
 import com.personal.personalfinance.dto.BulkDeleteRequest;
 import com.personal.personalfinance.dto.BulkDeleteResult;
-import com.personal.personalfinance.dto.PaginatedTransactionResponse;
-import com.personal.personalfinance.service.*;
+import com.personal.personalfinance.dto.AccountDTO;
+import com.personal.personalfinance.service.AccountService;
+import com.personal.personalfinance.entity.Transaction;
+import com.personal.personalfinance.service.TransactionService;
+import com.personal.personalfinance.service.TransactionImportService;
+import com.personal.personalfinance.service.UniversalExcelParserService;
+import com.personal.personalfinance.service.PDFParserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -21,6 +26,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 
 @RestController
@@ -82,55 +88,7 @@ public class TransactionController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
     }
-
-    /**
-     * PAGINATED ENDPOINT - Optimized for performance with server-side pagination.
-     * Use this endpoint instead of the main GET /transactions for better performance.
-     *
-     * @param page Page number (0-indexed, default 0)
-     * @param size Page size (default 100, max 500)
-     * @param month Optional month filter (1-12)
-     * @param year Optional year filter (e.g., 2024)
-     * @param financialYear Optional financial year filter (e.g., "2024-25")
-     */
-    @GetMapping("/paginated")
-    public ResponseEntity<PaginatedTransactionResponse> getAllTransactionsPaginated(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "100") int size,
-            @RequestParam(required = false) Integer month,
-            @RequestParam(required = false) Integer year,
-            @RequestParam(required = false) String financialYear) {
-        try {
-            // Limit page size to prevent memory issues
-            if (size > 500) {
-                size = 500;
-            }
-            if (size < 1) {
-                size = 100;
-            }
-
-            System.out.println("📄 [PAGINATED] Request: page=" + page + ", size=" + size + ", month=" + month + ", year=" + year + ", financialYear=" + financialYear);
-
-            PaginatedTransactionResponse response;
-
-            if (financialYear != null && !financialYear.isEmpty()) {
-                response = transactionService.getTransactionsByFinancialYearPaginated(financialYear, page, size);
-            } else if (month != null || year != null) {
-                response = transactionService.getTransactionsByPeriodPaginated(month, year, page, size);
-            } else {
-                response = transactionService.getAllTransactionsPaginated(page, size);
-            }
-
-            System.out.println("📄 [PAGINATED] Returning page " + response.getPage() + " of " + response.getTotalPages() + " (" + response.getContent().size() + " items, " + response.getTotalElements() + " total)");
-
-            return ResponseEntity.ok(response);
-        } catch (Exception e) {
-            System.out.println("Error fetching paginated transactions: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
-    }
-
+    
     @GetMapping("/analytics")
     public ResponseEntity<List<TransactionDTO>> getTransactionsForAnalytics(
             @RequestParam(required = false) Integer month,
@@ -227,7 +185,7 @@ public class TransactionController {
             if (request.getTransactionIds() == null || request.getTransactionIds().isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "At least one transaction ID is required"));
             }
-
+            
             BulkDeleteResult result = transactionService.bulkDeleteTransactions(request.getTransactionIds());
             
             System.out.println("Bulk delete completed: " + result.getSuccessCount() + " successful, " + result.getFailedCount() + " failed");
@@ -870,7 +828,7 @@ public class TransactionController {
             response.put("headerLineNumbers", preview.getSuggestedHeaderRows());
             response.put("previewData", preview.getPreviewRows());
             response.put("totalRows", preview.getTotalRows());
-
+            
             return ResponseEntity.ok(response);
             
         } catch (Exception e) {

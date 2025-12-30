@@ -23,7 +23,7 @@ public interface TransactionCategorizationPatternRepository extends JpaRepositor
     List<TransactionCategorizationPattern> findByUser_IdOrderByKeywordAsc(Long userId);
     
     /**
-     * Find pattern by keyword (case-insnsitive) for a user
+     * Find pattern by keyword (case-insensitive) for a user
      */
     @Query("SELECT p FROM TransactionCategorizationPattern p WHERE p.user.id = :userId AND LOWER(p.keyword) = LOWER(:keyword)")
     Optional<TransactionCategorizationPattern> findByUserIdAndKeywordIgnoreCase(@Param("userId") Long userId, @Param("keyword") String keyword);
