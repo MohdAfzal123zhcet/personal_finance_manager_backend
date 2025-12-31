@@ -10,5 +10,6 @@ import java.util.Optional;
 @Repository
 public interface VersionUpdateRepository extends JpaRepository<VersionUpdate, Long> {
 
-    List<VersionUpdate> findTop5ByOrderByReleaseDateDesc();
+    List<VersionUpdate> findTop10ByOrderByReleaseDateDesc();
+
 }

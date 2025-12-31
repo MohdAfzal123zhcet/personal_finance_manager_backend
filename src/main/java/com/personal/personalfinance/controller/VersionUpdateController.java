@@ -20,7 +20,8 @@ public class VersionUpdateController {
     @GetMapping
     public ResponseEntity<List<VersionUpdate>> getLatestVersions() {
         return ResponseEntity.ok(
-                repository.findTop5ByOrderByReleaseDateDesc()
+                repository.findTop10ByOrderByReleaseDateDesc()
         );
     }
+
 }
