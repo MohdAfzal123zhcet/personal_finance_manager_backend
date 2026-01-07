@@ -11,7 +11,7 @@ import java.util.Optional;
 
 @Repository
 public interface CategoryRepository extends JpaRepository<SpendCategory, Long> {
-    
+
     /**
      * Find all active categories ordered by display order
      */

@@ -187,11 +187,10 @@ public class TransactionImportService {
 
             try {
                 Transaction transaction = convertDtoToTransaction(dto, hash, context.account, context.uploadSummary);
-                
+
                 // Apply auto-categorization
-                if (autoCategorizationService != null) {
+
                     autoCategorizationService.autoCategorizeTrnsaction(transaction);
-                }
                 
                 context.transactionsToSave.add(transaction);
                 

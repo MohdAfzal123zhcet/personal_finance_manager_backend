@@ -30,8 +30,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class TransactionService {
-    
-    
+
+
     private final TransactionRepository transactionRepository;
     // Note: ExcelParserService removed - using UniversalExcelParserService for generic parsing
     private final UniversalExcelParserService universalExcelParserService;
@@ -389,12 +389,20 @@ public class TransactionService {
                 .map(this::convertToDTO)
                 .toList();
     }
-    
+
     public TransactionDTO assignCategoryToTransactionDTO(Long transactionId, Long categoryId) {
+
         Transaction transaction = assignCategoryToTransaction(transactionId, categoryId);
+
+        // 🔥🔥 THIS LINE IS THE FIX
+        autoCategorizationService.learnFromCategorization(
+                transaction,
+                transaction.getCategory()
+        );
+
         return convertToDTO(transaction);
     }
-    
+
     public TransactionDTO removeCategoryFromTransactionDTO(Long transactionId) {
         Transaction transaction = removeCategoryFromTransaction(transactionId);
         return convertToDTO(transaction);
@@ -469,22 +477,22 @@ public class TransactionService {
             return transactionRepository.findByUserIdOrderByTransactionDateTimeDesc(userId);
         }
     }
-    
+
     @Transactional
     public Transaction assignCategoryToTransaction(Long transactionId, Long categoryId) {
         Transaction transaction = transactionRepository.findById(transactionId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found with ID: " + transactionId));
-        
+
         SpendCategory category = categoryRepository.findById(categoryId)
                 .orElseThrow(() -> new IllegalArgumentException("Category not found with ID: " + categoryId));
-        
+
         // Check if category is active
         if (!category.getIsActive()) {
             throw new IllegalArgumentException("Cannot assign inactive category to transaction");
         }
-        
+
         transaction.setCategory(category);
-        
+
         // Learn patterns from this manual categorization (only if not already auto-categorized)
         if (!Boolean.TRUE.equals(transaction.getAutoCategorized())) {
             try {
@@ -494,7 +502,7 @@ public class TransactionService {
                 System.out.println("Failed to learn patterns from categorization: " + e.getMessage());
             }
         }
-        
+
         return transactionRepository.save(transaction);
     }
     
@@ -539,14 +547,13 @@ public class TransactionService {
                 transaction.setCategory(category);
                 
                 // Learn patterns from this manual categorization (only if not already auto-categorized)
-                if (!Boolean.TRUE.equals(transaction.getAutoCategorized())) {
+
                     try {
                         autoCategorizationService.learnFromCategorization(transaction, category);
                         System.out.println("Learned patterns from bulk categorization of transaction " + transactionId);
                     } catch (Exception e) {
                         System.out.println("Failed to learn patterns from bulk categorization: " + e.getMessage());
                     }
-                }
                 
                 Transaction savedTransaction = transactionRepository.save(transaction);
                 
@@ -1196,7 +1203,8 @@ public class TransactionService {
             // Remove category if explicitly set to null
             transaction.setCategory(null);
         }
-        
+
+
         // Update remarks
         transaction.setRemarks(request.getRemarks());
         
@@ -1248,6 +1256,26 @@ public class TransactionService {
         if (request.getDescription() != null) {
             transaction.setDescription(request.getDescription());
             System.out.println("🔍 [DESCRIPTION UPDATE] Set description: " + request.getDescription() + " for transaction " + transactionId);
+        }
+        // 🔥 AUTO-LEARNING: when user updates category via comprehensive API
+        if (request.getCategoryId() != null) {
+            try {
+                autoCategorizationService.learnFromCategorization(
+                        transaction,
+                        transaction.getCategory()
+                );
+
+                System.out.println(
+                        "✅ [AUTO-LEARN] Learned pattern from comprehensive update: "
+                                + transaction.getDescription()
+                                + " -> "
+                                + transaction.getCategory().getName()
+                );
+            } catch (Exception e) {
+                System.out.println(
+                        "❌ [AUTO-LEARN] Failed to learn pattern: " + e.getMessage()
+                );
+            }
         }
         
         // Account updates are only for manual transactions (imported transactions keep their original account)
