@@ -12,4 +12,5 @@ public class PersonalfinanceApplication {
 		System.out.println("Personal Finance Application started successfully");
 	}
 
+
 }
