@@ -39,6 +39,8 @@ public class TransactionService {
     private final AccountService accountService;
     private final ExcelUploadSummaryRepository excelUploadSummaryRepository;
     private final AutoCategorizationService autoCategorizationService;
+    private final SmartCategorizationService smartCategorizationService;
+    private final MasterCategorizationService masterCategorizationService; // 3-Layer Categorization Engine
     private final ColumnMappingService columnMappingService;
     
     @Autowired
@@ -259,16 +261,16 @@ public class TransactionService {
             transaction.setIsIncome(false);
         }
         
-        // Attempt auto-categorization based on learned patterns
+        // Attempt 3-Layer Master auto-categorization
         try {
-            boolean categorized = autoCategorizationService.autoCategorizeTrnsaction(transaction);
-            if (categorized) {
-                System.out.println("Successfully auto-categorized transaction: category=" + transaction.getCategory().getName() + ", keyword=" + transaction.getCategorizationKeyword());
+            MasterCategorizationService.CategorizationResult result = masterCategorizationService.categorize(transaction);
+            if (result.success()) {
+                System.out.println("Successfully auto-categorized transaction: category=" + transaction.getCategory().getName() + ", layer=" + result.layer() + ", keyword=" + transaction.getCategorizationKeyword());
             }
         } catch (Exception e) {
             System.out.println("Failed to auto-categorize transaction: " + e.getMessage());
         }
-        
+
         return transaction;
     }
     
@@ -394,8 +396,8 @@ public class TransactionService {
 
         Transaction transaction = assignCategoryToTransaction(transactionId, categoryId);
 
-        // 🔥🔥 THIS LINE IS THE FIX
-        autoCategorizationService.learnFromCategorization(
+        // Learn from manual categorization using hybrid AI service
+        masterCategorizationService.learnFromManualCategorization(
                 transaction,
                 transaction.getCategory()
         );
@@ -493,10 +495,10 @@ public class TransactionService {
 
         transaction.setCategory(category);
 
-        // Learn patterns from this manual categorization (only if not already auto-categorized)
+        // Learn patterns from this manual categorization using hybrid AI service
         if (!Boolean.TRUE.equals(transaction.getAutoCategorized())) {
             try {
-                autoCategorizationService.learnFromCategorization(transaction, category);
+                masterCategorizationService.learnFromManualCategorization(transaction, category);
                 System.out.println("Learned patterns from manual categorization of transaction " + transactionId);
             } catch (Exception e) {
                 System.out.println("Failed to learn patterns from categorization: " + e.getMessage());
@@ -505,7 +507,7 @@ public class TransactionService {
 
         return transactionRepository.save(transaction);
     }
-    
+
     @Transactional
     public com.personal.personalfinance.controller.TransactionController.BulkCategoryAssignmentResult bulkAssignCategoryToTransactions(List<Long> transactionIds, Long categoryId) {
         System.out.println("==> bulkAssignCategoryToTransactions(transactionIds.size=" + transactionIds.size() + ", categoryId=" + categoryId + ") - starting");
@@ -546,14 +548,13 @@ public class TransactionService {
                 // Assign category
                 transaction.setCategory(category);
                 
-                // Learn patterns from this manual categorization (only if not already auto-categorized)
-
-                    try {
-                        autoCategorizationService.learnFromCategorization(transaction, category);
-                        System.out.println("Learned patterns from bulk categorization of transaction " + transactionId);
-                    } catch (Exception e) {
-                        System.out.println("Failed to learn patterns from bulk categorization: " + e.getMessage());
-                    }
+                // Learn patterns from this manual categorization using hybrid AI service
+                try {
+                    masterCategorizationService.learnFromManualCategorization(transaction, category);
+                    System.out.println("Learned patterns from bulk categorization of transaction " + transactionId);
+                } catch (Exception e) {
+                    System.out.println("Failed to learn patterns from bulk categorization: " + e.getMessage());
+                }
                 
                 Transaction savedTransaction = transactionRepository.save(transaction);
                 
@@ -1257,23 +1258,23 @@ public class TransactionService {
             transaction.setDescription(request.getDescription());
             System.out.println("🔍 [DESCRIPTION UPDATE] Set description: " + request.getDescription() + " for transaction " + transactionId);
         }
-        // 🔥 AUTO-LEARNING: when user updates category via comprehensive API
+        // AUTO-LEARNING: when user updates category via comprehensive API using hybrid AI service
         if (request.getCategoryId() != null) {
             try {
-                autoCategorizationService.learnFromCategorization(
+                masterCategorizationService.learnFromManualCategorization(
                         transaction,
                         transaction.getCategory()
                 );
 
                 System.out.println(
-                        "✅ [AUTO-LEARN] Learned pattern from comprehensive update: "
+                        "[AUTO-LEARN] Learned pattern from comprehensive update: "
                                 + transaction.getDescription()
                                 + " -> "
                                 + transaction.getCategory().getName()
                 );
             } catch (Exception e) {
                 System.out.println(
-                        "❌ [AUTO-LEARN] Failed to learn pattern: " + e.getMessage()
+                        "[AUTO-LEARN] Failed to learn pattern: " + e.getMessage()
                 );
             }
         }
@@ -1443,8 +1444,8 @@ public class TransactionService {
             }
             try {
                 Transaction transaction = convertToEntity(entry.getValue(), entry.getKey(), account, uploadSummary);
-                if (autoCategorizationService != null) {
-                    autoCategorizationService.autoCategorizeTrnsaction(transaction);
+                if (masterCategorizationService != null) {
+                    masterCategorizationService.categorize(transaction);
                 }
                 transactionsToSave.add(transaction);
                 if (transactionsToSave.size() >= BATCH_SIZE) {

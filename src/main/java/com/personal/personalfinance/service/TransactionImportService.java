@@ -45,6 +45,7 @@ public class TransactionImportService {
     private final AccountRepository accountRepository;
     private final ColumnMappingService columnMappingService;
     private final AutoCategorizationService autoCategorizationService;
+    private final MasterCategorizationService masterCategorizationService; // 3-Layer Categorization Engine
     private final ExcelUploadSummaryRepository excelUploadSummaryRepository;
     private final AuthUtils authUtils;
 
@@ -188,10 +189,9 @@ public class TransactionImportService {
             try {
                 Transaction transaction = convertDtoToTransaction(dto, hash, context.account, context.uploadSummary);
 
-                // Apply auto-categorization
+                // Apply 3-Layer Master auto-categorization (pure Java, no API needed)
+                masterCategorizationService.categorize(transaction);
 
-                    autoCategorizationService.autoCategorizeTrnsaction(transaction);
-                
                 context.transactionsToSave.add(transaction);
                 
             } catch (Exception e) {

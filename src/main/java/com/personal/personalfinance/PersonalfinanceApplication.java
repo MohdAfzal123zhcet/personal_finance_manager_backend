@@ -4,7 +4,9 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-public class PersonalfinanceApplication {
+public class
+
+PersonalfinanceApplication {
 
 	public static void main(String[] args) {
 		System.out.println("Starting Personal Finance Application...");

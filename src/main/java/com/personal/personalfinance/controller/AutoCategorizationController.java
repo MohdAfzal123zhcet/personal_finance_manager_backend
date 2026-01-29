@@ -2,6 +2,8 @@ package com.personal.personalfinance.controller;
 
 import com.personal.personalfinance.entity.TransactionCategorizationPattern;
 import com.personal.personalfinance.service.AutoCategorizationService;
+import com.personal.personalfinance.service.MasterCategorizationService;
+import com.personal.personalfinance.service.RuleBasedCategorizationService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -11,16 +13,19 @@ import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auto-categorization")
 @RequiredArgsConstructor
 @Validated
 public class AutoCategorizationController {
-    
-    
+
     private final AutoCategorizationService autoCategorizationService;
+    private final MasterCategorizationService masterCategorizationService;
+    private final RuleBasedCategorizationService ruleBasedCategorizationService;
     
     /**
      * Get all categorization patterns for the current user
@@ -184,5 +189,90 @@ public class AutoCategorizationController {
     public static class ExtractKeywordsRequest {
         @NotBlank(message = "Text is required")
         private String text;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // CATEGORIZATION ENGINE STATS & INFO
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * Get categorization engine status and statistics
+     */
+    @GetMapping("/stats")
+    public ResponseEntity<Map<String, Object>> getCategorizationStats() {
+        System.out.println("==> getCategorizationStats() - fetching categorization engine stats");
+
+        try {
+            MasterCategorizationService.CategorizationStats stats = masterCategorizationService.getStats();
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("status", masterCategorizationService.getStatus());
+            response.put("isAvailable", masterCategorizationService.isAvailable());
+
+            // Overall stats
+            response.put("totalAttempts", stats.totalAttempts());
+            response.put("overallSuccessRate", String.format("%.1f%%", stats.overallSuccessRate()));
+
+            // Layer breakdown
+            Map<String, Object> layerStats = new HashMap<>();
+            layerStats.put("layer1_rules", Map.of(
+                "matches", stats.ruleBasedMatches(),
+                "rate", String.format("%.1f%%", stats.ruleBasedRate()),
+                "totalPatterns", stats.totalRules()
+            ));
+            layerStats.put("layer2_smart", Map.of(
+                "matches", stats.smartMatches(),
+                "rate", String.format("%.1f%%", stats.smartRate())
+            ));
+            layerStats.put("layer3_basic", Map.of(
+                "matches", stats.fallbackMatches(),
+                "rate", String.format("%.1f%%", stats.fallbackRate())
+            ));
+            layerStats.put("noMatch", stats.noMatches());
+            response.put("layerStats", layerStats);
+
+            // Available rule categories
+            response.put("availableRuleCategories", ruleBasedCategorizationService.getAvailableCategories());
+
+            System.out.println("<== getCategorizationStats() - returned stats");
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            System.out.println("<== getCategorizationStats() - error: " + e.getMessage());
+            return ResponseEntity.internalServerError().build();
+        }
+    }
+
+    /**
+     * Reset categorization statistics (for testing)
+     */
+    @PostMapping("/stats/reset")
+    public ResponseEntity<Map<String, String>> resetStats() {
+        System.out.println("==> resetStats() - resetting categorization stats");
+
+        try {
+            masterCategorizationService.resetStats();
+            return ResponseEntity.ok(Map.of("message", "Statistics reset successfully"));
+        } catch (Exception e) {
+            System.out.println("<== resetStats() - error: " + e.getMessage());
+            return ResponseEntity.internalServerError().build();
+        }
+    }
+
+    /**
+     * Get available pre-defined rule categories
+     */
+    @GetMapping("/rule-categories")
+    public ResponseEntity<List<String>> getRuleCategories() {
+        System.out.println("==> getRuleCategories() - fetching available rule categories");
+
+        try {
+            List<String> categories = ruleBasedCategorizationService.getAvailableCategories();
+            System.out.println("<== getRuleCategories() - returned " + categories.size() + " categories");
+            return ResponseEntity.ok(categories);
+        } catch (Exception e) {
+            System.out.println("<== getRuleCategories() - error: " + e.getMessage());
+            return ResponseEntity.internalServerError().build();
+        }
     }
 }

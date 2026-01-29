@@ -138,6 +138,7 @@ public class AutoCategorizationService {
 
     /**
      * Learn patterns from a manually categorized transaction
+     * NOW SAVES ALL MEANINGFUL KEYWORDS (not just one!)
      */
     @Transactional
     public void learnFromCategorization(Transaction transaction, SpendCategory category) {
@@ -149,20 +150,31 @@ public class AutoCategorizationService {
 
         List<String> keywords = extractKeywords(combinedText);
 
-        Optional<String> primary = keywords.stream()
-                .filter(k -> k.length() >= 4)
-                .findFirst();
-
-        if (primary.isEmpty()) return;
-
-        String keyword = primary.get().toLowerCase();
-        Long userId = transaction.getUser().getId();
-
-        if (!patternRepository.existsByUser_IdAndKeyword(userId, keyword)) {
-            patternRepository.save(
-                    new TransactionCategorizationPattern(keyword, transaction.getUser(), category)
-            );
+        if (keywords.isEmpty()) {
+            System.out.println("[AutoCategorization] No keywords found to learn from: " + combinedText);
+            return;
         }
+
+        Long userId = transaction.getUser().getId();
+        int savedCount = 0;
+
+        // Save ALL meaningful keywords (length >= 3), not just one!
+        for (String keyword : keywords) {
+            if (keyword.length() >= 3) {
+                String normalizedKeyword = keyword.toLowerCase();
+
+                if (!patternRepository.existsByUser_IdAndKeyword(userId, normalizedKeyword)) {
+                    patternRepository.save(
+                            new TransactionCategorizationPattern(normalizedKeyword, transaction.getUser(), category)
+                    );
+                    savedCount++;
+                    System.out.println("[AutoCategorization] Learned: '" + normalizedKeyword + "' -> " + category.getName());
+                }
+            }
+        }
+
+        System.out.println("[AutoCategorization] Saved " + savedCount + " new patterns from: " +
+            combinedText.substring(0, Math.min(50, combinedText.length())) + "...");
     }
 
     /**

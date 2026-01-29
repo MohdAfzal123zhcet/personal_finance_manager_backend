@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Read(//mnt/e/Git Code/Personal Finance NewGit/**)"
+      "Read(//mnt/e/Git Code/Personal Finance NewGit/**)",
+      "Bash(mvn compile:*)",
+      "Bash(mvnw.cmd clean compile:*)"
     ],
     "deny": [],
     "ask": []

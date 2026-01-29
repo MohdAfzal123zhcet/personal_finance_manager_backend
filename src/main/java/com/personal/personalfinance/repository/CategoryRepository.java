@@ -21,6 +21,7 @@ public interface CategoryRepository extends JpaRepository<SpendCategory, Long> {
     List<SpendCategory> findByUserIdAndIsActiveTrueOrderByDisplayOrderAsc(Long userId);
     List<SpendCategory> findByUserIdOrderByDisplayOrderAsc(Long userId);
     List<SpendCategory> findAllByOrderByDisplayOrderAsc();
+    List<SpendCategory> findByUser_IdAndIsActiveTrue(Long userId);
     
     @Query("SELECT c FROM SpendCategory c WHERE c.user.id = :userId AND LOWER(c.name) = LOWER(:name) AND c.isActive = true")
     Optional<SpendCategory> findByUserIdAndNameIgnoreCase(@Param("userId") Long userId, @Param("name") String name);

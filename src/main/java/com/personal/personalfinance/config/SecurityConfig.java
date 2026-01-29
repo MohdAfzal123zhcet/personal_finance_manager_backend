@@ -36,6 +36,7 @@ public class SecurityConfig {
                 .requestMatchers("/pfms/api/health", "/api/health").permitAll()
                 .requestMatchers("/pfms/actuator/**", "/actuator/**").permitAll()
                 .requestMatchers("/pfms/api/calendar-validation/**", "/api/calendar-validation/**").permitAll()
+                .requestMatchers("/pfms/api/version/**", "/api/version/**").permitAll()
                 .anyRequest().authenticated()
             )
             .headers(headers -> headers
