@@ -39,6 +39,7 @@ public class GeminiCategorizationService {
 
     // Statistics
     private int totalCalls = 0;
+
     private int successfulPredictions = 0;
     private int failedPredictions = 0;
 

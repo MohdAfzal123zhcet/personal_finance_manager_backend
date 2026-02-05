@@ -27,4 +27,6 @@ public class AccountDTO {
     private LocalDateTime updatedAt;
     private LocalDate lastTransactionDate;
     private BigDecimal currentBalance;
+
+
 }
