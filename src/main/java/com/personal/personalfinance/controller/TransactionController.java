@@ -14,6 +14,7 @@ import com.personal.personalfinance.service.TransactionService;
 import com.personal.personalfinance.service.TransactionImportService;
 import com.personal.personalfinance.service.UniversalExcelParserService;
 import com.personal.personalfinance.service.PDFParserService;
+import com.personal.personalfinance.service.GeminiVisionParserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -41,6 +42,7 @@ public class TransactionController {
     private final AccountService accountService;
     private final ObjectMapper objectMapper;
     private final PDFParserService pdfParserService;
+    private final GeminiVisionParserService geminiVisionParserService;
     
     // Note: Old hardcoded upload endpoint removed - using upload-with-mapping for generic column mapping
     
@@ -839,5 +841,170 @@ public class TransactionController {
             );
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResponse);
         }
+    }
+
+    // ==================== IMAGE UPLOAD ENDPOINTS (Gemini Vision) ====================
+
+    @PostMapping(value = "/preview-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> previewImageStatement(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("accountId") Long accountId) {
+
+        if (!geminiVisionParserService.isAvailable()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "AI_NOT_AVAILABLE", "message", "Gemini Vision AI is not configured or disabled"));
+        }
+
+        if (file.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "NO_FILE", "message", "Please select an image file"));
+        }
+
+        String fileName = file.getOriginalFilename();
+        if (fileName == null || !isImageFile(fileName)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "INVALID_FORMAT",
+                    "message", "Invalid file format. Please upload a JPG, JPEG, or PNG image"));
+        }
+
+        try {
+            GeminiVisionParserService.ExtractionResult result = geminiVisionParserService.extractFromImage(file);
+
+            List<String> headers = List.of("Date", "Description", "Amount", "Type");
+            List<List<String>> previewData = new ArrayList<>();
+            for (GeminiVisionParserService.TransactionRow row : result.getTransactions()) {
+                previewData.add(List.of(
+                        row.getDate() != null ? row.getDate() : "",
+                        row.getDescription() != null ? row.getDescription() : "",
+                        row.getAmount() != null ? row.getAmount() : "",
+                        row.getType() != null ? row.getType() : "DR"
+                ));
+            }
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("passwordRequired", false);
+            response.put("headers", headers);
+            response.put("headerLineNumbers", List.of());
+            response.put("previewData", previewData);
+            response.put("totalRows", previewData.size());
+            response.put("source", "GEMINI_VISION");
+
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", "PROCESSING_ERROR", "message", "Failed to process image: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping(value = "/upload-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ImportResultDTO> importImageStatement(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("accountId") Long accountId) {
+
+        if (!geminiVisionParserService.isAvailable()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ImportResultDTO.builder()
+                    .message("Gemini Vision AI is not configured or disabled")
+                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
+        }
+
+        if (accountId == null || accountId <= 0) {
+            return ResponseEntity.badRequest().body(ImportResultDTO.builder()
+                    .message("Please select a valid account")
+                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
+        }
+
+        if (file.isEmpty()) {
+            return ResponseEntity.badRequest().body(ImportResultDTO.builder()
+                    .message("Please select a file to upload")
+                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
+        }
+
+        String fileName = file.getOriginalFilename();
+        if (fileName == null || !isImageFile(fileName)) {
+            return ResponseEntity.badRequest().body(ImportResultDTO.builder()
+                    .message("Invalid file format. Please upload a JPG, JPEG, or PNG image")
+                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
+        }
+
+        try {
+            GeminiVisionParserService.ExtractionResult result = geminiVisionParserService.extractFromImage(file);
+
+            // Convert AI extraction results to TransactionDTOs
+            List<TransactionDTO> transactions = convertAIResultToTransactionDTOs(result, fileName);
+
+            ImportResultDTO importResult = transactionService.importParsedTransactions(transactions, accountId);
+
+            if (importResult.getImportedRecords() > 0 || importResult.getDuplicateRecords() > 0) {
+                return ResponseEntity.ok(importResult);
+            } else {
+                return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(importResult);
+            }
+
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ImportResultDTO.builder()
+                    .message("Error processing image: " + e.getMessage())
+                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
+        }
+    }
+
+    private boolean isImageFile(String fileName) {
+        String lower = fileName.toLowerCase();
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png");
+    }
+
+    private List<TransactionDTO> convertAIResultToTransactionDTOs(
+            GeminiVisionParserService.ExtractionResult result, String fileName) {
+        List<TransactionDTO> dtos = new ArrayList<>();
+
+        for (GeminiVisionParserService.TransactionRow row : result.getTransactions()) {
+            try {
+                TransactionDTO dto = new TransactionDTO();
+                dto.setDescription(row.getDescription());
+                dto.setTransactionSource(fileName);
+
+                // Parse date
+                if (row.getDate() != null) {
+                    java.time.LocalDate date = parseFlexibleDate(row.getDate());
+                    if (date != null) {
+                        dto.setTransactionDateTime(date.atStartOfDay());
+                    }
+                }
+
+                // Parse amount and set debit/credit
+                if (row.getAmount() != null) {
+                    String amountStr = row.getAmount().replaceAll("[^\\d.]", "");
+                    BigDecimal amount = new BigDecimal(amountStr);
+                    boolean isCredit = "CR".equalsIgnoreCase(row.getType());
+
+                    if (isCredit) {
+                        dto.setCreditAmount(amount);
+                        dto.setIsExpense(false);
+                        dto.setIsIncome(true);
+                    } else {
+                        dto.setDebitAmount(amount);
+                        dto.setIsExpense(true);
+                        dto.setIsIncome(false);
+                    }
+                }
+
+                if (dto.getTransactionDateTime() != null) {
+                    dtos.add(dto);
+                }
+            } catch (Exception e) {
+                System.out.println("[Image Upload] Skipping row: " + e.getMessage());
+            }
+        }
+
+        return dtos;
+    }
+
+    private java.time.LocalDate parseFlexibleDate(String dateStr) {
+        if (dateStr == null || dateStr.isEmpty()) return null;
+        String[] formats = {"dd/MM/yyyy", "dd-MM-yyyy", "dd/MM/yy", "dd-MM-yy", "yyyy-MM-dd", "MM/dd/yyyy"};
+        for (String fmt : formats) {
+            try {
+                return java.time.LocalDate.parse(dateStr, java.time.format.DateTimeFormatter.ofPattern(fmt));
+            } catch (Exception ignored) {}
+        }
+        return null;
     }
 }

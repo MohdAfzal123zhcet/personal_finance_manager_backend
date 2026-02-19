@@ -23,6 +23,8 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class PDFParserService {
 
+    private final GeminiVisionParserService geminiVisionParserService;
+
     // Optimized and cached regex patterns for better performance
     private static final class PatternCache {
         // Enhanced pattern for HDFC Credit Card format: DD/MM/YYYY HH:MM:SS DESCRIPTION [BASE_NEUCOINS] AMOUNT [CR]
@@ -156,8 +158,8 @@ public class PDFParserService {
             System.out.println("✅ Text extraction completed");
             System.out.println("📊 Extracted text length: " + text.length() + " characters");
 
-            // Use memory-efficient analysis
-            PDFPreviewDTO preview = analyzePDFText(text, file.getOriginalFilename(), false);
+            // Use memory-efficient analysis with AI vision fallback
+            PDFPreviewDTO preview = analyzePDFText(text, file.getOriginalFilename(), false, file, password);
             List<TransactionDTO> transactions = convertPreviewToTransactions(preview);
             
             // Clear large objects to help GC
@@ -191,8 +193,8 @@ public class PDFParserService {
             PDFTextStripper textStripper = new PDFTextStripper();
             String text = textStripper.getText(document);
 
-            // Use the same successful approach as preview generation
-            PDFPreviewDTO preview = analyzePDFText(text, file.getOriginalFilename(), false);
+            // Use the same successful approach as preview generation with AI fallback
+            PDFPreviewDTO preview = analyzePDFText(text, file.getOriginalFilename(), false, file, columnMapping.getPdfPassword());
             List<TransactionDTO> transactions = convertPreviewToTransactions(preview);
 
             System.out.println("✅ PDF parsing with mapping completed - Found " + transactions.size() + " transactions");
@@ -1129,7 +1131,7 @@ public class PDFParserService {
         }
 
         System.out.println("🔍 Starting PDF text analysis for column mapping...");
-        PDFPreviewDTO preview = analyzePDFText(text, file.getOriginalFilename(), true); // Use preview mode for efficiency
+        PDFPreviewDTO preview = analyzePDFText(text, file.getOriginalFilename(), true, file, password); // Use preview mode with AI fallback
         
         System.out.println("✅ PDF preview generation completed");
         System.out.println("📊 Preview summary:");
@@ -1533,7 +1535,7 @@ public class PDFParserService {
      * @param fileName The original PDF filename for reference
      * @return PDFPreviewDTO containing structured data ready for frontend column mapping interface
      */
-    private PDFPreviewDTO analyzePDFText(String text, String fileName, boolean isPreview) {
+    private PDFPreviewDTO analyzePDFText(String text, String fileName, boolean isPreview, MultipartFile file, String password) {
         System.out.println("\n🔍 ========== MEMORY-OPTIMIZED PDF ANALYSIS ========== 🔍");
         System.out.println("📄 File: " + fileName);
         System.out.println("📊 Total text length: " + text.length() + " characters");
@@ -1581,6 +1583,45 @@ public class PDFParserService {
             fieldSuggestions = generateBasicFieldSuggestions(headers);
         }
 
+        // AI VISION FALLBACK: If regex parsing found too few transactions, use Gemini Vision
+        if (previewRows.size() < geminiVisionParserService.getMinTransactionsThreshold()
+                && geminiVisionParserService.isAvailable() && file != null) {
+            System.out.println("\n[AI VISION FALLBACK] Regex parsing found only " + previewRows.size() +
+                    " transactions. Invoking Gemini Vision...");
+            try {
+                GeminiVisionParserService.ExtractionResult aiResult =
+                        geminiVisionParserService.extractFromPDF(file, password);
+
+                if (aiResult != null && aiResult.getTotalExtracted() > 0
+                        && aiResult.getTotalExtracted() >= previewRows.size()) {
+                    System.out.println("[AI VISION FALLBACK] Gemini extracted " + aiResult.getTotalExtracted() +
+                            " transactions (vs " + previewRows.size() + " from regex). Using AI results.");
+
+                    previewRows.clear();
+                    headers.clear();
+                    suggestedHeaderRows.clear();
+
+                    headers.addAll(Arrays.asList("Date", "Description", "Amount", "Type"));
+
+                    for (GeminiVisionParserService.TransactionRow row : aiResult.getTransactions()) {
+                        List<String> previewRow = new ArrayList<>();
+                        previewRow.add(row.getDate());
+                        previewRow.add(row.getDescription());
+                        previewRow.add(row.getAmount());
+                        previewRow.add(row.getType());
+                        previewRows.add(previewRow);
+                    }
+
+                    fieldSuggestions = generateAIFieldSuggestions();
+                } else {
+                    System.out.println("[AI VISION FALLBACK] AI did not improve results. Keeping regex output.");
+                }
+            } catch (Exception e) {
+                System.out.println("[AI VISION FALLBACK] Failed: " + e.getMessage() +
+                        ". Keeping regex output of " + previewRows.size() + " transactions.");
+            }
+        }
+
         // Build final preview DTO with the parsed results
         return buildPreviewDTO(fileName, headers, previewRows, suggestedHeaderRows, fieldSuggestions, text);
     }
@@ -1615,6 +1656,26 @@ public class PDFParserService {
                 .build();
     }
 
+
+    /**
+     * Generate field suggestions for AI-extracted data (fixed 4-column structure).
+     */
+    private Map<String, PDFPreviewDTO.FieldSuggestion> generateAIFieldSuggestions() {
+        Map<String, PDFPreviewDTO.FieldSuggestion> suggestions = new HashMap<>();
+        suggestions.put("transactionDate", PDFPreviewDTO.FieldSuggestion.builder()
+                .fieldName("transactionDate").columnIndex(0).confidence(0.95)
+                .reason("AI-extracted date column").build());
+        suggestions.put("description", PDFPreviewDTO.FieldSuggestion.builder()
+                .fieldName("description").columnIndex(1).confidence(0.95)
+                .reason("AI-extracted description column").build());
+        suggestions.put("amount", PDFPreviewDTO.FieldSuggestion.builder()
+                .fieldName("amount").columnIndex(2).confidence(0.95)
+                .reason("AI-extracted amount column").build());
+        suggestions.put("transactionType", PDFPreviewDTO.FieldSuggestion.builder()
+                .fieldName("transactionType").columnIndex(3).confidence(0.95)
+                .reason("AI-extracted transaction type (DR/CR)").build());
+        return suggestions;
+    }
 
     /**
      * Generate field suggestions based on detected headers

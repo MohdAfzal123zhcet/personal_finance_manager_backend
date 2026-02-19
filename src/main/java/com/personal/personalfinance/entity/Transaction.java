@@ -18,7 +18,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 @Table(name = "transactions",
        indexes = {
            @Index(name = "idx_transaction_datetime", columnList = "transaction_datetime"),
-           @Index(name = "idx_transaction_hash", columnList = "transaction_hash", unique = true),
+           @Index(name = "idx_transaction_hash_deleted", columnList = "transaction_hash, is_deleted", unique = true),
            @Index(name = "idx_auto_categorized", columnList = "auto_categorized"),
            @Index(name = "idx_is_deleted", columnList = "is_deleted"),
            @Index(name = "idx_user_deleted", columnList = "user_id, is_deleted"),
@@ -36,7 +36,7 @@ public class Transaction {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     
-    @Column(name = "transaction_hash", nullable = false, unique = true, length = 255)
+    @Column(name = "transaction_hash", nullable = false, length = 255)
     private String transactionHash;
     
     

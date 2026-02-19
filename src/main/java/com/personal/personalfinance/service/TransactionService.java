@@ -1010,8 +1010,9 @@ public class TransactionService {
             throw new IllegalArgumentException("User does not have permission to delete this transaction");
         }
 
-        // Soft delete the transaction
+        // Soft delete the transaction - modify hash to avoid unique constraint conflicts
         transaction.setIsDeleted(true);
+        transaction.setTransactionHash(transaction.getTransactionHash() + "_DEL_" + transaction.getId());
         transactionRepository.save(transaction);
 
         System.out.println("Successfully Soft deleted manual transaction with ID: " + transactionId);
@@ -1046,9 +1047,9 @@ public class TransactionService {
                     continue;
                 }
                 
-                // Check if it's a manual transaction
-               
-			   transaction.setIsDeleted(true);
+                // Soft delete - modify hash to avoid unique constraint conflicts
+                transaction.setIsDeleted(true);
+                transaction.setTransactionHash(transaction.getTransactionHash() + "_DEL_" + transaction.getId());
                 transactionRepository.save(transaction);
 
                 deletedTransactionIds.add(transactionId);
