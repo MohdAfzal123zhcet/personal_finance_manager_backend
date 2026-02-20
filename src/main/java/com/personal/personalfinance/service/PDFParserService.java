@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class PDFParserService {
 
-    private final GeminiVisionParserService geminiVisionParserService;
+    private final OllamaVisionParserService ollamaVisionParserService;
 
     // Optimized and cached regex patterns for better performance
     private static final class PatternCache {
@@ -57,9 +57,18 @@ public class PDFParserService {
             Pattern.CASE_INSENSITIVE
         );
         
-        // Quick date validation pattern for early filtering
-        static final Pattern SIMPLE_DATE = Pattern.compile("\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}");
-        
+        // SBI Card format: DD Mon YY DESCRIPTION AMOUNT C/D (e.g., "12 Nov 25 DIRECT DEBIT PAYMENT(ACH) 13,483.82 C")
+        static final Pattern SBI_CARD = Pattern.compile(
+            "^\\s*(\\d{1,2})\\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+(\\d{2,4})\\s+(.+?)\\s+(\\d{2,}(?:\\.\\d{2})|\\d{1,3}(?:,\\d{3})+(?:\\.\\d{2})?|\\d+\\.\\d{2})\\s*([CDcd])?\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.MULTILINE
+        );
+
+        // Quick date validation pattern for early filtering (supports DD/MM/YYYY and DD Mon YY)
+        static final Pattern SIMPLE_DATE = Pattern.compile(
+            "\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}|\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{2,4}",
+            Pattern.CASE_INSENSITIVE
+        );
+
         // Amount pattern for validation
         static final Pattern AMOUNT = Pattern.compile("\\d+(?:\\.\\d{2})|\\d{1,3}(?:,\\d{3})*(?:\\.\\d{2})?");
         
@@ -76,7 +85,11 @@ public class PDFParserService {
         DateTimeFormatter.ofPattern("dd/MM/yyyy"),
         DateTimeFormatter.ofPattern("dd-MM-yyyy"),
         DateTimeFormatter.ofPattern("dd/MM/yy"),
-        DateTimeFormatter.ofPattern("dd-MM-yy")
+        DateTimeFormatter.ofPattern("dd-MM-yy"),
+        DateTimeFormatter.ofPattern("dd MMM yy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("d MMM yy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
     };
 
     // Enhanced datetime formatters for combined date-time parsing
@@ -1355,18 +1368,23 @@ public class PDFParserService {
      */
     private HeaderDetectionResult detectHeaders(String[] lines) {
         System.out.println("\n🏷️ ========== PHASE 1: ENHANCED HEADER DETECTION ========== 🏷️");
-        
+
         for (int i = 0; i < Math.min(lines.length, 50); i++) {
             String line = lines[i].trim();
             if (line.isEmpty()) continue;
-            
+
+            // Skip lines that are too long to be headers (paragraphs/disclaimers)
+            if (line.length() > 200) {
+                continue;
+            }
+
             System.out.println(String.format("📍 Scanning line %3d: %s", i, line));
-            
+
             // Check if this line contains header-like terms
             String lowerLine = line.toLowerCase();
             if (containsHeaderTerms(lowerLine)) {
                 System.out.println("    🎯 Header candidate found - analyzing structure...");
-                
+
                 // Try different splitting strategies to parse columns
                 HeaderDetectionResult result = parseHeaderLine(line, i, lines);
                 if (result != null && result.getConfidence() > 0.7) {
@@ -1379,7 +1397,7 @@ public class PDFParserService {
                 }
             }
         }
-        
+
         System.out.println("❌ No high-confidence headers found, will use transaction-based approach");
         return null;
     }
@@ -1388,6 +1406,9 @@ public class PDFParserService {
      * Parse a header line and determine column structure
      */
     private HeaderDetectionResult parseHeaderLine(String line, int lineIndex, String[] allLines) {
+        // Real bank statement headers have at most ~15 columns
+        final int MAX_HEADER_COLUMNS = 15;
+
         // Try multiple splitting strategies
         String[][] splitStrategies = {
             line.split("\\s{2,}"),  // Multiple spaces (most common)
@@ -1395,14 +1416,21 @@ public class PDFParserService {
             line.split("\\s+"),     // Single or multiple spaces
             line.split("\\|"),      // Pipe separated
         };
-        
+
         for (int strategyIndex = 0; strategyIndex < splitStrategies.length; strategyIndex++) {
             String[] parts = splitStrategies[strategyIndex];
-            
+
             if (parts.length >= 3) { // Need at least 3 columns for valid header
-                System.out.println(String.format("    📊 Strategy %d: Found %d columns: %s", 
+                System.out.println(String.format("    📊 Strategy %d: Found %d columns: %s",
                     strategyIndex + 1, parts.length, Arrays.toString(parts)));
-                
+
+                // Reject if too many columns — likely a sentence split by spaces, not a header
+                if (parts.length > MAX_HEADER_COLUMNS) {
+                    System.out.println(String.format("    ❌ Too many columns (%d > %d) — skipping (likely a sentence, not a header)",
+                        parts.length, MAX_HEADER_COLUMNS));
+                    continue;
+                }
+
                 // Clean and validate headers
                 List<String> cleanHeaders = new ArrayList<>();
                 for (String part : parts) {
@@ -1411,26 +1439,26 @@ public class PDFParserService {
                         cleanHeaders.add(cleanHeader);
                     }
                 }
-                
-                if (cleanHeaders.size() >= 3) {
+
+                if (cleanHeaders.size() >= 3 && cleanHeaders.size() <= MAX_HEADER_COLUMNS) {
                     // Calculate confidence based on header quality
                     double confidence = calculateHeaderConfidence(cleanHeaders);
-                    
+
                     // Find where data starts after this header
                     int dataStartIndex = findDataStartIndex(lineIndex, allLines);
-                    
+
                     // Map field positions
                     Map<String, Integer> fieldPositions = mapFieldPositions(cleanHeaders);
-                    
+
                     System.out.println(String.format("        📊 Confidence: %.2f", confidence));
                     System.out.println(String.format("        📍 Data starts at line: %d", dataStartIndex));
-                    
-                    return new HeaderDetectionResult(cleanHeaders, lineIndex, dataStartIndex, 
+
+                    return new HeaderDetectionResult(cleanHeaders, lineIndex, dataStartIndex,
                                                    fieldPositions, confidence);
                 }
             }
         }
-        
+
         return null;
     }
 
@@ -1440,34 +1468,46 @@ public class PDFParserService {
     private double calculateHeaderConfidence(List<String> headers) {
         double score = 0.0;
         int totalHeaders = headers.size();
-        
+        int recognizedCount = 0;
+
         for (String header : headers) {
             String lowerHeader = header.toLowerCase();
-            
+
             // Date fields (high confidence)
-            if (lowerHeader.contains("date") || lowerHeader.contains("txn") || 
+            if (lowerHeader.contains("date") || lowerHeader.contains("txn") ||
                 lowerHeader.contains("transaction date")) {
                 score += 0.3;
+                recognizedCount++;
             }
             // Description fields (high confidence)
             else if (lowerHeader.contains("description") || lowerHeader.contains("narration") ||
                      lowerHeader.contains("particular") || lowerHeader.contains("details") ||
                      lowerHeader.contains("remarks")) {
                 score += 0.25;
+                recognizedCount++;
             }
             // Amount fields (medium confidence)
             else if (lowerHeader.contains("amount") || lowerHeader.contains("debit") ||
                      lowerHeader.contains("credit") || lowerHeader.contains("balance")) {
                 score += 0.2;
+                recognizedCount++;
             }
             // Other banking terms (low confidence)
             else if (lowerHeader.contains("ref") || lowerHeader.contains("cheque") ||
                      lowerHeader.contains("type") || lowerHeader.contains("mode")) {
                 score += 0.1;
+                recognizedCount++;
             }
         }
-        
-        // Normalize by number of headers and ensure within bounds
+
+        // Penalize when most columns are unrecognized (likely a sentence, not a header)
+        // A real header row should have at least 40% of its columns recognized as banking terms
+        double recognitionRatio = totalHeaders > 0 ? (double) recognizedCount / totalHeaders : 0;
+        if (recognitionRatio < 0.4) {
+            score *= recognitionRatio; // Heavily penalize low recognition ratio
+        }
+
+        // Normalize and ensure within bounds
         return Math.min(1.0, score);
     }
 
@@ -1567,34 +1607,44 @@ public class PDFParserService {
             System.out.println("\n✅ ========== USING HEADER-BASED PARSING ========== ✅");
             headers = headerResult.getHeaders();
             suggestedHeaderRows.add(headerResult.getHeaderLineIndex());
-            
+
             // Parse transactions using header-guided approach
             parseTransactionsWithHeaders(lines, headerResult, previewRows, isPreview);
-            
+
             // Generate field suggestions based on detected headers
             fieldSuggestions = generateFieldSuggestionsFromHeaders(headerResult);
-            
+
+            // If header-based parsing found 0 transactions, fall back to pattern-based parsing
+            if (previewRows.isEmpty()) {
+                System.out.println("\n⚠️ ========== HEADER-BASED PARSING FOUND 0 TRANSACTIONS, FALLING BACK TO PATTERN-BASED ========== ⚠️");
+                headers.clear();
+                suggestedHeaderRows.clear();
+                fieldSuggestions.clear();
+                parseTransactionsWithPatterns(lines, headers, previewRows, suggestedHeaderRows, isPreview);
+                fieldSuggestions = generateBasicFieldSuggestions(headers);
+            }
+
         } else {
             // FALLBACK: No headers found - use original transaction-pattern approach
             System.out.println("\n⚠️ ========== FALLBACK TO TRANSACTION-PATTERN PARSING ========== ⚠️");
             parseTransactionsWithPatterns(lines, headers, previewRows, suggestedHeaderRows, isPreview);
-            
+
             // Generate basic field suggestions
             fieldSuggestions = generateBasicFieldSuggestions(headers);
         }
 
-        // AI VISION FALLBACK: If regex parsing found too few transactions, use Gemini Vision
-        if (previewRows.size() < geminiVisionParserService.getMinTransactionsThreshold()
-                && geminiVisionParserService.isAvailable() && file != null) {
+        // AI VISION FALLBACK: If regex parsing found too few transactions, use Ollama Vision
+        if (previewRows.size() < ollamaVisionParserService.getMinTransactionsThreshold()
+                && ollamaVisionParserService.isAvailable() && file != null) {
             System.out.println("\n[AI VISION FALLBACK] Regex parsing found only " + previewRows.size() +
-                    " transactions. Invoking Gemini Vision...");
+                    " transactions. Invoking Ollama Vision...");
             try {
-                GeminiVisionParserService.ExtractionResult aiResult =
-                        geminiVisionParserService.extractFromPDF(file, password);
+                OllamaVisionParserService.ExtractionResult aiResult =
+                        ollamaVisionParserService.extractFromPDF(file, password);
 
                 if (aiResult != null && aiResult.getTotalExtracted() > 0
                         && aiResult.getTotalExtracted() >= previewRows.size()) {
-                    System.out.println("[AI VISION FALLBACK] Gemini extracted " + aiResult.getTotalExtracted() +
+                    System.out.println("[AI VISION FALLBACK] Ollama extracted " + aiResult.getTotalExtracted() +
                             " transactions (vs " + previewRows.size() + " from regex). Using AI results.");
 
                     previewRows.clear();
@@ -1603,7 +1653,7 @@ public class PDFParserService {
 
                     headers.addAll(Arrays.asList("Date", "Description", "Amount", "Type"));
 
-                    for (GeminiVisionParserService.TransactionRow row : aiResult.getTransactions()) {
+                    for (OllamaVisionParserService.TransactionRow row : aiResult.getTransactions()) {
                         List<String> previewRow = new ArrayList<>();
                         previewRow.add(row.getDate());
                         previewRow.add(row.getDescription());
@@ -1614,7 +1664,7 @@ public class PDFParserService {
 
                     fieldSuggestions = generateAIFieldSuggestions();
                 } else {
-                    System.out.println("[AI VISION FALLBACK] AI did not improve results. Keeping regex output.");
+                    System.out.println("[AI VISION FALLBACK] Ollama did not improve results. Keeping regex output.");
                 }
             } catch (Exception e) {
                 System.out.println("[AI VISION FALLBACK] Failed: " + e.getMessage() +
@@ -1917,6 +1967,42 @@ public class PDFParserService {
             return true;
         }
 
+        // Try SBI Card pattern (DD Mon YY format, e.g., "12 Nov 25 DIRECT DEBIT PAYMENT(ACH) 13,483.82 C")
+        Matcher sbiMatcher = PatternCache.SBI_CARD.matcher(line);
+        if (sbiMatcher.find()) {
+            System.out.println("    ✅ SBI CARD TRANSACTION MATCH:");
+
+            String day = sbiMatcher.group(1);
+            String month = sbiMatcher.group(2);
+            String year = sbiMatcher.group(3);
+            String dateStr = day + " " + month + " " + year;
+            String description = sbiMatcher.group(4).trim();
+            String amountStr = sbiMatcher.group(5).replace(",", "");
+            String crDr = sbiMatcher.group(6);
+
+            // Map C/D to CR/DR
+            String type = "";
+            if (crDr != null) {
+                type = crDr.equalsIgnoreCase("C") ? "CR" : "DR";
+            }
+
+            List<String> row = new ArrayList<>();
+            row.add(dateStr);
+            row.add(description);
+            row.add(amountStr);
+            row.add(type);
+
+            previewRows.add(row);
+            System.out.println("        📊 Parsed: Date=" + dateStr + ", Desc=" + description + ", Amount=" + amountStr + ", Type=" + type);
+
+            if (headers.isEmpty()) {
+                headers.addAll(Arrays.asList("Date", "Description", "Amount", "Type"));
+                suggestedHeaderRows.add(lineIndex);
+            }
+
+            return true;
+        }
+
         // Try basic pattern (without time)
         Matcher matcher = PatternCache.TRANSACTION_BASIC.matcher(line);
         if (matcher.find()) {
@@ -1988,9 +2074,10 @@ public class PDFParserService {
     private boolean isValidTransactionRow(List<String> row, String originalLine) {
         if (row.size() < 2) return false;
         
-        // Check if first column might be a date
+        // Check if first column might be a date (supports DD/MM/YYYY and DD Mon YY formats)
         String firstCol = row.get(0);
-        if (!firstCol.matches("\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}.*")) {
+        if (!firstCol.matches("\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}.*") &&
+            !firstCol.matches("(?i)\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{2,4}.*")) {
             return false;
         }
         

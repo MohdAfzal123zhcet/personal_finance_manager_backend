@@ -14,7 +14,7 @@ import com.personal.personalfinance.service.TransactionService;
 import com.personal.personalfinance.service.TransactionImportService;
 import com.personal.personalfinance.service.UniversalExcelParserService;
 import com.personal.personalfinance.service.PDFParserService;
-import com.personal.personalfinance.service.GeminiVisionParserService;
+import com.personal.personalfinance.service.OllamaVisionParserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -42,7 +42,7 @@ public class TransactionController {
     private final AccountService accountService;
     private final ObjectMapper objectMapper;
     private final PDFParserService pdfParserService;
-    private final GeminiVisionParserService geminiVisionParserService;
+    private final OllamaVisionParserService ollamaVisionParserService;
     
     // Note: Old hardcoded upload endpoint removed - using upload-with-mapping for generic column mapping
     
@@ -843,16 +843,16 @@ public class TransactionController {
         }
     }
 
-    // ==================== IMAGE UPLOAD ENDPOINTS (Gemini Vision) ====================
+    // ==================== IMAGE UPLOAD ENDPOINTS (Ollama Vision) ====================
 
     @PostMapping(value = "/preview-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> previewImageStatement(
             @RequestParam("file") MultipartFile file,
             @RequestParam("accountId") Long accountId) {
 
-        if (!geminiVisionParserService.isAvailable()) {
+        if (!ollamaVisionParserService.isAvailable()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("error", "AI_NOT_AVAILABLE", "message", "Gemini Vision AI is not configured or disabled"));
+                    .body(Map.of("error", "AI_NOT_AVAILABLE", "message", "Ollama Vision AI is not running. Please start Ollama."));
         }
 
         if (file.isEmpty()) {
@@ -866,11 +866,11 @@ public class TransactionController {
         }
 
         try {
-            GeminiVisionParserService.ExtractionResult result = geminiVisionParserService.extractFromImage(file);
+            OllamaVisionParserService.ExtractionResult result = ollamaVisionParserService.extractFromImage(file);
 
             List<String> headers = List.of("Date", "Description", "Amount", "Type");
             List<List<String>> previewData = new ArrayList<>();
-            for (GeminiVisionParserService.TransactionRow row : result.getTransactions()) {
+            for (OllamaVisionParserService.TransactionRow row : result.getTransactions()) {
                 previewData.add(List.of(
                         row.getDate() != null ? row.getDate() : "",
                         row.getDescription() != null ? row.getDescription() : "",
@@ -885,7 +885,7 @@ public class TransactionController {
             response.put("headerLineNumbers", List.of());
             response.put("previewData", previewData);
             response.put("totalRows", previewData.size());
-            response.put("source", "GEMINI_VISION");
+            response.put("source", "OLLAMA_VISION");
 
             return ResponseEntity.ok(response);
 
@@ -900,9 +900,9 @@ public class TransactionController {
             @RequestParam("file") MultipartFile file,
             @RequestParam("accountId") Long accountId) {
 
-        if (!geminiVisionParserService.isAvailable()) {
+        if (!ollamaVisionParserService.isAvailable()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ImportResultDTO.builder()
-                    .message("Gemini Vision AI is not configured or disabled")
+                    .message("Ollama Vision AI is not running. Please start Ollama.")
                     .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
         }
 
@@ -926,7 +926,7 @@ public class TransactionController {
         }
 
         try {
-            GeminiVisionParserService.ExtractionResult result = geminiVisionParserService.extractFromImage(file);
+            OllamaVisionParserService.ExtractionResult result = ollamaVisionParserService.extractFromImage(file);
 
             // Convert AI extraction results to TransactionDTOs
             List<TransactionDTO> transactions = convertAIResultToTransactionDTOs(result, fileName);
@@ -952,10 +952,10 @@ public class TransactionController {
     }
 
     private List<TransactionDTO> convertAIResultToTransactionDTOs(
-            GeminiVisionParserService.ExtractionResult result, String fileName) {
+            OllamaVisionParserService.ExtractionResult result, String fileName) {
         List<TransactionDTO> dtos = new ArrayList<>();
 
-        for (GeminiVisionParserService.TransactionRow row : result.getTransactions()) {
+        for (OllamaVisionParserService.TransactionRow row : result.getTransactions()) {
             try {
                 TransactionDTO dto = new TransactionDTO();
                 dto.setDescription(row.getDescription());
