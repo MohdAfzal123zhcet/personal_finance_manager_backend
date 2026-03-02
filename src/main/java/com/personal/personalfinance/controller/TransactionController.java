@@ -285,8 +285,8 @@ public class TransactionController {
                 return ResponseEntity.badRequest().body(Map.of("error", "Amount is required and must be greater than 0"));
             }
             
-            if (request.getType() == null || (!request.getType().equalsIgnoreCase("income") && !request.getType().equalsIgnoreCase("expense"))) {
-                return ResponseEntity.badRequest().body(Map.of("error", "Type must be either 'income' or 'expense'"));
+            if (request.getType() == null || (!request.getType().equalsIgnoreCase("income") && !request.getType().equalsIgnoreCase("expense") && !request.getType().equalsIgnoreCase("transfer"))) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Type must be 'income', 'expense', or 'transfer'"));
             }
             
             if (request.getDate() == null) {
@@ -333,7 +333,7 @@ public class TransactionController {
     
     public static class ManualTransactionRequest {
         private java.math.BigDecimal amount;
-        private String type; // "income" or "expense"
+        private String type; // "income", "expense", or "transfer"
         private java.time.LocalDate date;
         private String description;
         private String remarks; // Added remarks field
@@ -843,168 +843,4 @@ public class TransactionController {
         }
     }
 
-    // ==================== IMAGE UPLOAD ENDPOINTS (Ollama Vision) ====================
-
-    @PostMapping(value = "/preview-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<?> previewImageStatement(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam("accountId") Long accountId) {
-
-        if (!ollamaVisionParserService.isAvailable()) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("error", "AI_NOT_AVAILABLE", "message", "Ollama Vision AI is not running. Please start Ollama."));
-        }
-
-        if (file.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "NO_FILE", "message", "Please select an image file"));
-        }
-
-        String fileName = file.getOriginalFilename();
-        if (fileName == null || !isImageFile(fileName)) {
-            return ResponseEntity.badRequest().body(Map.of("error", "INVALID_FORMAT",
-                    "message", "Invalid file format. Please upload a JPG, JPEG, or PNG image"));
-        }
-
-        try {
-            OllamaVisionParserService.ExtractionResult result = ollamaVisionParserService.extractFromImage(file);
-
-            List<String> headers = List.of("Date", "Description", "Amount", "Type");
-            List<List<String>> previewData = new ArrayList<>();
-            for (OllamaVisionParserService.TransactionRow row : result.getTransactions()) {
-                previewData.add(List.of(
-                        row.getDate() != null ? row.getDate() : "",
-                        row.getDescription() != null ? row.getDescription() : "",
-                        row.getAmount() != null ? row.getAmount() : "",
-                        row.getType() != null ? row.getType() : "DR"
-                ));
-            }
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("passwordRequired", false);
-            response.put("headers", headers);
-            response.put("headerLineNumbers", List.of());
-            response.put("previewData", previewData);
-            response.put("totalRows", previewData.size());
-            response.put("source", "OLLAMA_VISION");
-
-            return ResponseEntity.ok(response);
-
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("error", "PROCESSING_ERROR", "message", "Failed to process image: " + e.getMessage()));
-        }
-    }
-
-    @PostMapping(value = "/upload-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ImportResultDTO> importImageStatement(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam("accountId") Long accountId) {
-
-        if (!ollamaVisionParserService.isAvailable()) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ImportResultDTO.builder()
-                    .message("Ollama Vision AI is not running. Please start Ollama.")
-                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
-        }
-
-        if (accountId == null || accountId <= 0) {
-            return ResponseEntity.badRequest().body(ImportResultDTO.builder()
-                    .message("Please select a valid account")
-                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
-        }
-
-        if (file.isEmpty()) {
-            return ResponseEntity.badRequest().body(ImportResultDTO.builder()
-                    .message("Please select a file to upload")
-                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
-        }
-
-        String fileName = file.getOriginalFilename();
-        if (fileName == null || !isImageFile(fileName)) {
-            return ResponseEntity.badRequest().body(ImportResultDTO.builder()
-                    .message("Invalid file format. Please upload a JPG, JPEG, or PNG image")
-                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
-        }
-
-        try {
-            OllamaVisionParserService.ExtractionResult result = ollamaVisionParserService.extractFromImage(file);
-
-            // Convert AI extraction results to TransactionDTOs
-            List<TransactionDTO> transactions = convertAIResultToTransactionDTOs(result, fileName);
-
-            ImportResultDTO importResult = transactionService.importParsedTransactions(transactions, accountId);
-
-            if (importResult.getImportedRecords() > 0 || importResult.getDuplicateRecords() > 0) {
-                return ResponseEntity.ok(importResult);
-            } else {
-                return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(importResult);
-            }
-
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ImportResultDTO.builder()
-                    .message("Error processing image: " + e.getMessage())
-                    .totalRecords(0).importedRecords(0).duplicateRecords(0).failedRecords(0).build());
-        }
-    }
-
-    private boolean isImageFile(String fileName) {
-        String lower = fileName.toLowerCase();
-        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png");
-    }
-
-    private List<TransactionDTO> convertAIResultToTransactionDTOs(
-            OllamaVisionParserService.ExtractionResult result, String fileName) {
-        List<TransactionDTO> dtos = new ArrayList<>();
-
-        for (OllamaVisionParserService.TransactionRow row : result.getTransactions()) {
-            try {
-                TransactionDTO dto = new TransactionDTO();
-                dto.setDescription(row.getDescription());
-                dto.setTransactionSource(fileName);
-
-                // Parse date
-                if (row.getDate() != null) {
-                    java.time.LocalDate date = parseFlexibleDate(row.getDate());
-                    if (date != null) {
-                        dto.setTransactionDateTime(date.atStartOfDay());
-                    }
-                }
-
-                // Parse amount and set debit/credit
-                if (row.getAmount() != null) {
-                    String amountStr = row.getAmount().replaceAll("[^\\d.]", "");
-                    BigDecimal amount = new BigDecimal(amountStr);
-                    boolean isCredit = "CR".equalsIgnoreCase(row.getType());
-
-                    if (isCredit) {
-                        dto.setCreditAmount(amount);
-                        dto.setIsExpense(false);
-                        dto.setIsIncome(true);
-                    } else {
-                        dto.setDebitAmount(amount);
-                        dto.setIsExpense(true);
-                        dto.setIsIncome(false);
-                    }
-                }
-
-                if (dto.getTransactionDateTime() != null) {
-                    dtos.add(dto);
-                }
-            } catch (Exception e) {
-                System.out.println("[Image Upload] Skipping row: " + e.getMessage());
-            }
-        }
-
-        return dtos;
-    }
-
-    private java.time.LocalDate parseFlexibleDate(String dateStr) {
-        if (dateStr == null || dateStr.isEmpty()) return null;
-        String[] formats = {"dd/MM/yyyy", "dd-MM-yyyy", "dd/MM/yy", "dd-MM-yy", "yyyy-MM-dd", "MM/dd/yyyy"};
-        for (String fmt : formats) {
-            try {
-                return java.time.LocalDate.parse(dateStr, java.time.format.DateTimeFormatter.ofPattern(fmt));
-            } catch (Exception ignored) {}
-        }
-        return null;
-    }
 }

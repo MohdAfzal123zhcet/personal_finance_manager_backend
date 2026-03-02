@@ -663,6 +663,7 @@ public class TransactionService {
         
         // Generate transaction hash using unified 6-field format
         boolean isIncome = request.getType().equalsIgnoreCase("income");
+        boolean isTransfer = request.getType().equalsIgnoreCase("transfer");
         TransactionDTO tempDto = new TransactionDTO();
         tempDto.setTransactionDateTime(request.getDate().atTime(java.time.LocalTime.now()));
         tempDto.setDescription(request.getDescription() != null ? request.getDescription() : "Manual Cash Transaction");
@@ -670,6 +671,7 @@ public class TransactionService {
             tempDto.setCreditAmount(request.getAmount());
             tempDto.setDebitAmount(null);
         } else {
+            // Both expense and transfer use debit amount (money leaving account)
             tempDto.setDebitAmount(request.getAmount());
             tempDto.setCreditAmount(null);
         }
@@ -686,33 +688,40 @@ public class TransactionService {
         transaction.setAccount(account);
 
         transaction.setUser(account.getUser());
-        
+
         // Set transaction details
         transaction.setTransactionDateTime(request.getDate().atTime(java.time.LocalTime.now()));
         transaction.setDescription(request.getDescription() != null ? request.getDescription() : "Manual Cash Transaction");
         transaction.setRemarks(request.getRemarks()); // Set remarks from the request
         transaction.setReferenceNumber("MANUAL-" + System.currentTimeMillis());
-        
-        // Set amounts based on type (isIncome already declared above)
+
+        // Set amounts based on type
         if (isIncome) {
             transaction.setCreditAmount(request.getAmount());
             transaction.setDebitAmount(null);
         } else {
+            // Both expense and transfer use debit amount (money leaving account)
             transaction.setDebitAmount(request.getAmount());
             transaction.setCreditAmount(null);
         }
 
-        // Set isExpense and isIncome flags from request if provided, otherwise use defaults
-        if (request.getIsExpense() != null) {
+        // Set isExpense and isIncome flags
+        if (isTransfer) {
+            // Transfer: both flags false so it's excluded from analytics
+            transaction.setIsExpense(false);
+            transaction.setIsIncome(false);
+        } else if (request.getIsExpense() != null) {
             transaction.setIsExpense(request.getIsExpense());
         } else {
             transaction.setIsExpense(!isIncome); // Default: expense if not income
         }
 
-        if (request.getIsIncome() != null) {
-            transaction.setIsIncome(request.getIsIncome());
-        } else {
-            transaction.setIsIncome(isIncome); // Default: income if type is income
+        if (!isTransfer) {
+            if (request.getIsIncome() != null) {
+                transaction.setIsIncome(request.getIsIncome());
+            } else {
+                transaction.setIsIncome(isIncome); // Default: income if type is income
+            }
         }
         
         transaction.setUploadedAt(java.time.LocalDateTime.now());
@@ -1098,8 +1107,8 @@ public class TransactionService {
             throw new IllegalArgumentException("Amount is required and must be greater than 0");
         }
         
-        if (request.getType() == null || (!request.getType().equalsIgnoreCase("income") && !request.getType().equalsIgnoreCase("expense"))) {
-            throw new IllegalArgumentException("Type must be either 'income' or 'expense'");
+        if (request.getType() == null || (!request.getType().equalsIgnoreCase("income") && !request.getType().equalsIgnoreCase("expense") && !request.getType().equalsIgnoreCase("transfer"))) {
+            throw new IllegalArgumentException("Type must be 'income', 'expense', or 'transfer'");
         }
         
         if (request.getDate() == null) {
@@ -1143,10 +1152,17 @@ public class TransactionService {
         transaction.setRemarks(request.getRemarks());
         
         // Update amounts based on type (isIncome already declared above)
+        boolean isTransfer = request.getType().equalsIgnoreCase("transfer");
         if (isIncome) {
             transaction.setCreditAmount(request.getAmount());
             transaction.setDebitAmount(null);
             transaction.setIsIncome(true);
+            transaction.setIsExpense(false);
+        } else if (isTransfer) {
+            // Transfer: debit amount, both flags false (excluded from analytics)
+            transaction.setDebitAmount(request.getAmount());
+            transaction.setCreditAmount(null);
+            transaction.setIsIncome(false);
             transaction.setIsExpense(false);
         } else {
             transaction.setDebitAmount(request.getAmount());
@@ -1157,7 +1173,7 @@ public class TransactionService {
 
         Transaction savedTransaction = transactionRepository.save(transaction);
         System.out.println("Successfully updated manual transaction with ID: " + savedTransaction.getId());
-        
+
         return savedTransaction;
     }
     
@@ -1242,6 +1258,7 @@ public class TransactionService {
                 transaction.setDebitAmount(null);
                 System.out.println("🔍 [AMOUNT UPDATE] Set credit amount: " + request.getAmount() + " for transaction " + transactionId);
             } else {
+                // Both "expense" and "transfer" use debit amount
                 transaction.setDebitAmount(request.getAmount());
                 transaction.setCreditAmount(null);
                 System.out.println("🔍 [AMOUNT UPDATE] Set debit amount: " + request.getAmount() + " for transaction " + transactionId);

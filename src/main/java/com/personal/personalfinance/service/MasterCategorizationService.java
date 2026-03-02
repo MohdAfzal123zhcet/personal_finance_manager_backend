@@ -46,7 +46,7 @@ public class MasterCategorizationService {
     private final RuleBasedCategorizationService ruleBasedService;
     private final SmartCategorizationService smartCategorizationService;
     private final AutoCategorizationService autoCategorizationService;
-    private final GeminiCategorizationService geminiCategorizationService;
+    private final OllamaCategorizationService ollamaCategorizationService;
     private final CategoryRepository categoryRepository;
 
     // Statistics tracking
@@ -141,16 +141,16 @@ public class MasterCategorizationService {
         System.out.println("  ✗ No basic match, trying Layer 4 (AI)...");
 
         // ─────────────────────────────────────────────────────────────
-        // LAYER 4: Gemini AI Prediction (Last resort)
+        // LAYER 4: Ollama Local AI Prediction (Last resort - no cloud)
         // ─────────────────────────────────────────────────────────────
-        System.out.println("\n▶ LAYER 4: 🤖 Gemini AI Prediction");
-        if (geminiCategorizationService.isAvailable()) {
+        System.out.println("\n▶ LAYER 4: 🤖 Ollama Local AI Prediction");
+        if (ollamaCategorizationService.isAvailable()) {
             try {
-                Optional<GeminiCategorizationService.AIPredictionResult> aiPrediction =
-                    geminiCategorizationService.predictCategory(transaction, userId);
+                Optional<OllamaCategorizationService.AIPredictionResult> aiPrediction =
+                    ollamaCategorizationService.predictCategory(transaction, userId);
 
                 if (aiPrediction.isPresent()) {
-                    boolean applied = geminiCategorizationService.applyCategory(
+                    boolean applied = ollamaCategorizationService.applyCategory(
                         transaction, aiPrediction.get(), userId);
                     if (applied) {
                         aiMatches++;
@@ -164,7 +164,7 @@ public class MasterCategorizationService {
                 System.out.println("  ⚠ Layer 4 error: " + e.getMessage());
             }
         } else {
-            System.out.println("  ⚠ Gemini AI not configured (add API key to enable)");
+            System.out.println("  ⚠ Ollama AI not available (start Ollama and pull model)");
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -259,7 +259,7 @@ public class MasterCategorizationService {
             aiRate,
             overallRate,
             ruleBasedService.getTotalRuleCount(),
-            geminiCategorizationService.isAvailable()
+            ollamaCategorizationService.isAvailable()
         );
     }
 
@@ -286,13 +286,13 @@ public class MasterCategorizationService {
      * Get service status
      */
     public String getStatus() {
-        String aiStatus = geminiCategorizationService.isAvailable() ? "Active" : "Disabled (No API Key)";
+        String aiStatus = ollamaCategorizationService.isAvailable() ? "Active" : "Disabled (Ollama not running)";
         return String.format(
             "Master Categorization Engine v2.0\n" +
             "├─ Layer 1: Pre-defined Rules (%d patterns)\n" +
             "├─ Layer 2: Smart User Patterns (Active)\n" +
             "├─ Layer 3: Basic Pattern Matching (Active)\n" +
-            "├─ Layer 4: 🤖 Gemini AI (%s)\n" +
+            "├─ Layer 4: 🤖 Ollama Local AI (%s)\n" +
             "└─ Overall Success Rate: %.1f%%",
             ruleBasedService.getTotalRuleCount(),
             aiStatus,

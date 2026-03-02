@@ -125,14 +125,17 @@ public class OllamaVisionParserService {
             return new ExtractionResult(Collections.emptyList(), 0, "OLLAMA_VISION");
         }
 
-        System.out.println("[Ollama Vision] Extracting transactions from image: " + file.getOriginalFilename());
+        System.out.println("[Ollama Vision] Extracting transactions from image: " + file.getOriginalFilename() +
+                " (size: " + (file.getSize() / 1024) + " KB, type: " + file.getContentType() + ")");
 
         try {
             byte[] imageBytes = file.getBytes();
+            System.out.println("[Ollama Vision] Image bytes read: " + imageBytes.length + ", sending to Ollama at " + ollamaBaseUrl);
             return extractFromImages(Collections.singletonList(imageBytes));
         } catch (Exception e) {
             failedExtractions++;
-            System.out.println("[Ollama Vision] Image extraction failed: " + e.getMessage());
+            System.out.println("[Ollama Vision] Image extraction failed: " + e.getClass().getSimpleName() + " - " + e.getMessage());
+            e.printStackTrace();
             return new ExtractionResult(Collections.emptyList(), 0, "OLLAMA_VISION");
         }
     }
@@ -250,8 +253,15 @@ public class OllamaVisionParserService {
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
 
         try {
+            System.out.println("[Ollama Vision] Calling Ollama API at " + url + " with model " + modelName +
+                    " (" + base64Images.size() + " images, base64 size: " + base64Images.stream().mapToInt(String::length).sum() / 1024 + " KB)");
+            long startTime = System.currentTimeMillis();
+
             ResponseEntity<Map> response = restTemplate.exchange(
                     url, HttpMethod.POST, entity, Map.class);
+
+            long elapsed = System.currentTimeMillis() - startTime;
+            System.out.println("[Ollama Vision] API response received in " + elapsed + "ms, status: " + response.getStatusCode());
 
             if (response.getStatusCode() == HttpStatus.OK && response.getBody() != null) {
                 String responseText = extractTextFromResponse(response.getBody());
@@ -260,7 +270,8 @@ public class OllamaVisionParserService {
                 }
             }
         } catch (Exception e) {
-            System.out.println("[Ollama Vision] API call failed: " + e.getMessage());
+            System.out.println("[Ollama Vision] API call failed: " + e.getClass().getSimpleName() + " - " + e.getMessage());
+            e.printStackTrace();
         }
 
         return Collections.emptyList();
